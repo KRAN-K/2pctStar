@@ -1,0 +1,24 @@
+# 2% Star
+
+A live star and constellation map for Android 8 and newer. Turn the phone and the sky turns with you.
+
+## Features
+- About 5,000 stars, 88 constellations, the planets, Sun, Moon with phase, Messier objects, Milky Way
+- Motion mode (compass and tilt sensors), or drag and pinch
+- Search with an arrow that guides you to the object
+- Favorites, with a notification when one is high enough, the sky is dark and it is in a direction you can see
+- Tonight list, rise and set times, time travel, meteor showers
+- Six themes, including red night vision
+
+Notifications cannot account for clouds, and may arrive some minutes late because the app does not use exact alarms.
+
+## Updates
+The app reads `update.json` on `main` at most once a day and shows a small chip when `versionCode` is higher than its own.
+To release: raise `versionCode` and `versionName` in `AndroidManifest.xml`, run `./publish.sh "what changed"`, then commit and push.
+While this repository is private, the app needs a fine-grained GitHub token with read-only Contents access to this repository only (More > GitHub key for updates).
+
+## Build
+See the comments at the top of `build.sh`. `test/check.py` compares the sky math with PyEphem.
+
+## Data
+Stars, constellations and Messier objects come from d3-celestial (BSD license, `assets/d3-celestial-LICENSE.txt`).
