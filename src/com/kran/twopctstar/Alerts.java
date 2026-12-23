@@ -21,6 +21,7 @@ public class Alerts extends BroadcastReceiver {
             @Override
             public void run() {
                 try {
+                    AutoUpdate.schedule(c.getApplicationContext());
                     check(c.getApplicationContext());
                 } finally {
                     done.finish();

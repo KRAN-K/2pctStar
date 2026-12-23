@@ -53,6 +53,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity implements SensorEventListener, LocationListener, SkyView.Listener {
+    static volatile boolean visible;
     private Sky sky;
     private Store store;
     private Theme theme;
@@ -97,6 +98,8 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             onManual();
         }
         ask();
+        AutoUpdate.schedule(this);
+        welcomeUpdates();
         openFrom(getIntent());
     }
 
@@ -344,6 +347,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     @Override
     protected void onResume() {
         super.onResume();
+        visible = true;
         Sensor s = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         if (s == null) s = sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR);
         if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME);
@@ -354,6 +358,14 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         handler.post(tick);
         reschedule();
         autoCheck();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        visible = false;
+        // install a waiting update now that nobody is looking
+        if (!isChangingConfigurations() && store.on("autoUpdate") && store.p.getInt("newCode", 0) > versionCode()) AutoUpdate.soon(this);
     }
 
     @Override
@@ -457,7 +469,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         if (update == null) return;
         final int code = update.code;
         new Sheet(this, theme, "Version " + update.name + " is ready", "You have " + versionName())
-                .message((update.notes.isEmpty() ? "" : update.notes + "\n\n") + "Download opens your browser. Then open the file to install it.")
+                .message((update.notes.isEmpty() ? "" : update.notes + "\n\n") + "The app closes while it installs. Open it again afterwards.")
                 .button("Skip this one", false, new Runnable() {
                     public void run() {
                         store.p.edit().putInt("skipped", code).apply();
@@ -465,15 +477,54 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                     }
                 })
                 .button("Later", false, null)
-                .button("Download", true, new Runnable() {
+                .button("Install", true, new Runnable() {
+                    public void run() { installNow(); }
+                }).show();
+    }
+
+    private void installNow() {
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            allowInstalls();
+            return;
+        }
+        toast("Downloading the update…");
+        final Context app = getApplicationContext();
+        final String token = store.p.getString("token", "");
+        new Thread() {
+            @Override
+            public void run() {
+                try {
+                    AutoUpdate.install(app, token);
+                } catch (java.io.IOException | SecurityException e) {
+                    handler.post(new Runnable() {
+                        public void run() { toast("Update failed. " + e.getMessage()); }
+                    });
+                }
+            }
+        }.start();
+    }
+
+    private void allowInstalls() {
+        new Sheet(this, theme, "Allow updates", "One switch, one time")
+                .message("To update itself, 2% Star needs your OK to install apps. On the next screen, turn on \"Allow from this source\", then come back.")
+                .button("Not now", false, null)
+                .button("Open settings", true, new Runnable() {
                     public void run() {
                         try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updater.DOWNLOAD)));
+                            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    android.net.Uri.parse("package:" + getPackageName())));
                         } catch (android.content.ActivityNotFoundException e) {
-                            toast("No browser found on this device");
+                            toast("Open Settings and allow this app to install unknown apps");
                         }
                     }
                 }).show();
+    }
+
+    /** Asked once; after that it lives under More. */
+    private void welcomeUpdates() {
+        if (!store.on("autoUpdate") || store.p.getBoolean("askedInstall", false) || getPackageManager().canRequestPackageInstalls()) return;
+        store.set("askedInstall", true);
+        allowInstalls();
     }
 
     private EditText field(String value, String hint) {
@@ -787,8 +838,12 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                 .row(R.drawable.i_update, "Check for updates", null, new Runnable() {
                     public void run() { checkForUpdate(true); }
                 })
-                .toggle(R.drawable.i_time, "Check automatically", "Once a day, quietly", store.on("autoUpdate"), new Sheet.Toggled() {
-                    public void set(boolean on) { store.set("autoUpdate", on); }
+                .toggle(R.drawable.i_time, "Update automatically", "Installs while you're not using the app", store.on("autoUpdate"), new Sheet.Toggled() {
+                    public void set(boolean on) {
+                        store.set("autoUpdate", on);
+                        AutoUpdate.schedule(MainActivity.this);
+                        if (on && !getPackageManager().canRequestPackageInstalls()) allowInstalls();
+                    }
                 })
                 .row(R.drawable.i_key, "GitHub key", "For a private repository", new Runnable() {
                     public void run() { chooseToken(); }
