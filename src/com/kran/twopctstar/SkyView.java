@@ -59,6 +59,7 @@ public class SkyView extends View {
     private int covered;
     private float downX, downY, lastX, lastY;
     private boolean moved;
+    private boolean leftMotion; // this touch is what switched motion off
 
     public SkyView(Context c, Sky sky, Store store) {
         super(c);
@@ -78,6 +79,7 @@ public class SkyView extends View {
                 return true;
             }
         });
+        pinch.setQuickScaleEnabled(false); // its tap-then-drag zoom looks like a drag to look around
         refresh();
         setManual(az, alt);
     }
@@ -531,8 +533,17 @@ public class SkyView extends View {
                 downX = lastX = x;
                 downY = lastY = y;
                 moved = false;
+                leftMotion = false;
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
+                // a second finger means this was a zoom all along, so keep following the phone
+                if (leftMotion) {
+                    leftMotion = false;
+                    motion = true;
+                    if (listener != null) listener.onManual();
+                }
+                moved = true;
+                break;
             case MotionEvent.ACTION_POINTER_UP:
                 moved = true;
                 break;
@@ -544,6 +555,7 @@ public class SkyView extends View {
                     lastY = y;
                     if (motion) {
                         motion = false;
+                        leftMotion = true;
                         setManual(az, alt);
                         if (listener != null) listener.onManual();
                     }
