@@ -58,7 +58,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private Store store;
     private Theme theme;
     private long eventAt;
-    private TextView updatePill;
+    private TextView updatePill, eventPill, moonButton;
     private Updater.Release update;
     private String eventKey = "", eventText = "";
     private SkyView view;
@@ -197,6 +197,19 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-2, -2);
         under.topMargin = px(6);
         topArea.addView(updatePill, under);
+
+        // the next special thing in the sky
+        eventPill = Sheet.text(this, "", 13, theme.accent);
+        eventPill.setGravity(Gravity.CENTER);
+        eventPill.setBackground(Sheet.panel(this, theme, 14, false));
+        eventPill.setPadding(px(12), px(6), px(12), px(6));
+        eventPill.setVisibility(View.GONE);
+        eventPill.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { comingUp(); }
+        });
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-2, -2);
+        below.topMargin = px(6);
+        topArea.addView(eventPill, below);
         FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         top.topMargin = px(8);
         root.addView(topArea, top);
@@ -223,6 +236,12 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             public void run() { closeCard(); }
         }), weighted(px(3)));
         card.addView(actions);
+        moonButton = button("Explore the Moon's surface", false, new Runnable() {
+            public void run() { exploreMoon(); }
+        });
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, -2);
+        wide.setMargins(px(3), px(6), px(3), 0);
+        card.addView(moonButton, wide);
         card.setVisibility(View.GONE);
         bottom.addView(card);
 
@@ -304,7 +323,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         // keep star names out from under the controls
-        final View[] covers = {status, updatePill, card, timeBar, dock};
+        final View[] covers = {status, updatePill, eventPill, card, timeBar, dock};
         view.setCovers(covers);
         setContentView(root);
         showMotion();
@@ -377,6 +396,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         startLocation();
         view.refresh();
         handler.post(tick);
+        showNext();
         reschedule();
         autoCheck();
     }
@@ -595,7 +615,67 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private void pickDate() {
         DatePick.show(this, theme, store, view.now(), new DatePick.Picked() {
             public void night(long ms) { showNight(ms); }
+            public void event(Events.Event e) { showEvent(e); }
         });
+    }
+
+    private void showEvent(Events.Event e) {
+        showNight(e.when);
+        Sky.Obj o = e.key == null ? null : sky.byKey.get(e.key);
+        if (o != null && e.here) guide(o);
+        new Sheet(this, theme, e.title, format("EEEE, MMMM d, yyyy", e.day))
+                .message(e.detail)
+                .button("Show me", true, null).show();
+    }
+
+    private static String dayName(long day) {
+        long tonight = DatePick.tonight().getTimeInMillis();
+        int days = Math.round((day - tonight) / 86400000f);
+        return days == 0 ? "Tonight" : days == 1 ? "Tomorrow" : new SimpleDateFormat("EEE, MMM d", Locale.US).format(new Date(day));
+    }
+
+    /** Events from tonight on that can be seen from here. */
+    private List<Events.Event> upcoming(int days) {
+        long from = DatePick.tonight().getTimeInMillis();
+        List<Events.Event> found = new ArrayList<>();
+        for (Events.Event e : Events.between(from, from + days * 86400000L, store.lat(), store.lon()))
+            if (e.here) found.add(e);
+        return found;
+    }
+
+    private void showNext() {
+        new Thread() {
+            @Override
+            public void run() {
+                final List<Events.Event> next = upcoming(10);
+                handler.post(new Runnable() {
+                    public void run() {
+                        if (!next.isEmpty()) eventPill.setText("✦ " + dayName(next.get(0).day) + ": " + next.get(0).title);
+                        eventPill.setVisibility(next.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
+                });
+            }
+        }.start();
+    }
+
+    private void comingUp() {
+        Sheet s = new Sheet(this, theme, "Coming up", "The next four months in your sky");
+        for (final Events.Event e : upcoming(120))
+            s.row(R.drawable.i_date, e.title, dayName(e.day) + " · " + e.detail, new Runnable() {
+                public void run() { showEvent(e); }
+            });
+        s.button("Close", false, null).show();
+    }
+
+    private void exploreMoon() {
+        final TextView about = Sheet.text(this, "Pinch to zoom, drag to move, tap a name to learn about it.", 14, theme.text);
+        about.setPadding(px(8), 0, px(8), px(8));
+        about.setMinLines(3);
+        Sheet s = new Sheet(this, theme, "The Moon", phase(view.now()) + " · north is up");
+        s.body.addView(about);
+        s.button("Close", false, null).show(new MoonView(this, theme, view.now(), new MoonView.Chosen() {
+            public void feature(String name, String text) { about.setText(name + "\n" + text); }
+        }));
     }
 
     /** Same clock time, a night earlier or later. */
@@ -644,6 +724,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         cardTitle.setText(o.name);
         cardText.setText(s);
         favButton.setText(store.isFavorite(o.key) ? "★ Favorited" : "☆ Favorite");
+        moonButton.setVisibility(o.body == 1 ? View.VISIBLE : View.GONE);
     }
 
     private static String phase(long ms) {
@@ -734,8 +815,12 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     }
 
     /** A sheet of objects; picking one guides you to it. */
-    private void list(String title, String subtitle, List<Sky.Obj> items, List<String> lines) {
+    private void list(String title, String subtitle, List<Sky.Obj> items, List<String> lines, List<Events.Event> special) {
         Sheet s = new Sheet(this, theme, title, subtitle);
+        for (final Events.Event e : special)
+            s.row(R.drawable.i_date, "✦ " + e.title, e.detail, new Runnable() {
+                public void run() { showEvent(e); }
+            });
         for (int i = 0; i < items.size(); i++) {
             final Sky.Obj o = items.get(i);
             s.row(icon(o), o.name, lines.get(i), new Runnable() {
@@ -826,8 +911,12 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             lines.add(t == now ? "Visible now, " + upNow(o) : "From about " + clock(t));
         }
         boolean today = view.timeOffset == 0;
+        long night = DatePick.nightOf(now).getTimeInMillis();
+        final List<Events.Event> special = new ArrayList<>();
+        for (Events.Event e : Events.between(night, night, store.lat(), store.lon()))
+            if (e.here) special.add(e);
         list(today ? "Tonight's sky" : "Sky on " + format("MMM d, yyyy", DatePick.nightOf(now).getTimeInMillis()),
-                today ? "Coming up in the next 18 hours" : "In the 18 hours from " + format("h:mm a", now), items, lines);
+                today ? "Coming up in the next 18 hours" : "In the 18 hours from " + format("h:mm a", now), items, lines, special);
     }
 
     private void favorites() {
@@ -848,7 +937,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             new Sheet(this, theme, "Your favorites", "Nothing saved yet")
                     .message("Tap a star, planet or constellation name in the sky, then ☆ Favorite. You'll get a heads up when it's in view.")
                     .button("Got it", true, null).show();
-        else list("Your favorites", "Tap one to be guided to it", items, lines);
+        else list("Your favorites", "Tap one to be guided to it", items, lines, Collections.<Events.Event>emptyList());
     }
 
     private static final String[] SKIES = {"Dark site, all stars", "Town or suburb", "Bright city"};
@@ -865,7 +954,21 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                 .row(R.drawable.i_cloud, "Sky conditions", SKIES[store.p.getInt("skyQuality", 0)], new Runnable() {
                     public void run() { chooseSky(); }
                 })
+                .section("Sky events")
+                .row(R.drawable.i_date, "Coming up", "Meteors, eclipses, planets and more", new Runnable() {
+                    public void run() { comingUp(); }
+                })
+                .row(R.drawable.i_moon, "Explore the Moon", "Seas, craters and landing sites", new Runnable() {
+                    public void run() { exploreMoon(); }
+                })
                 .section("Alerts")
+                .toggle(R.drawable.i_bell, "Sky event notifications", "Meteor showers, eclipses, planets", store.on("eventAlerts"), new Sheet.Toggled() {
+                    public void set(boolean on) {
+                        store.set("eventAlerts", on);
+                        if (on) ask();
+                        reschedule();
+                    }
+                })
                 .row(R.drawable.i_height, "Minimum height", store.minAlt() + "° above the horizon", new Runnable() {
                     public void run() { chooseAlt(); }
                 })
@@ -1029,6 +1132,8 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private void openFrom(Intent i) {
         String key = i == null ? null : i.getStringExtra("key");
         if (key != null && sky.byKey.containsKey(key)) guide(sky.byKey.get(key));
+        long night = i == null ? 0 : i.getLongExtra("night", 0);
+        if (night != 0) showNight(night);
     }
 
     @Override

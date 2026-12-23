@@ -10,6 +10,8 @@ A live star and constellation map for Android 8 and newer. Turn the phone and th
 - Calendar: tap any date from 1900 to 2100 to see that night's sky
 - Tonight list, rise and set times, meteor showers
 - Six themes, including red night vision
+- Sky events worked out on the phone: meteor showers, eclipses, supermoons, planet meetings and parades, with notifications
+- A Moon map with seas, craters, mountains and Apollo landing sites
 
 Notifications cannot account for clouds, and may arrive some minutes late because the app does not use exact alarms.
 

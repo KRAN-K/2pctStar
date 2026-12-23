@@ -9,7 +9,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** Notifies when a favorite comes into view, then sets the alarm for the next check. */
+/** Notifies about sky events and when a favorite comes into view, then sets the alarm for the next check. */
 public class Alerts extends BroadcastReceiver {
     private static final String CHANNEL = "favorites";
     private static final long REPEAT_GUARD = 14 * 3600000L; // once per night per favorite
@@ -37,12 +37,14 @@ public class Alerts extends BroadcastReceiver {
         PendingIntent pi = PendingIntent.getBroadcast(c, 0, new Intent(c, Alerts.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         AlarmManager am = c.getSystemService(AlarmManager.class);
         am.cancel(pi);
-        if (s.favorites().isEmpty() || !s.on("alerts")) return;
+        boolean favorites = !s.favorites().isEmpty() && s.on("alerts"), events = s.on("eventAlerts");
+        if (!favorites && !events) return;
         Sky sky = Sky.get(c);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         long now = System.currentTimeMillis(), wake = now + 6 * 3600000L;
         boolean[] dirs = dirs(s);
-        for (String key : s.favorites()) {
+        if (events) wake = Math.min(wake, events(c, s, now));
+        if (favorites) for (String key : s.favorites()) {
             Sky.Obj o = sky.byKey.get(key);
             if (o == null) continue;
             long told = s.p.getLong("told:" + key, 0), from = Math.max(now, told + REPEAT_GUARD);
@@ -60,12 +62,44 @@ public class Alerts extends BroadcastReceiver {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake, pi);
     }
 
+    /** Tells about sky events that are due and returns when the next one will be. */
+    private static long events(Context c, Store s, long now) {
+        long next = Long.MAX_VALUE;
+        if (!c.getSystemService(NotificationManager.class).areNotificationsEnabled()) return next;
+        for (Events.Event e : Events.between(now - 86400000L, now + 2 * 86400000L, s.lat(), s.lon())) {
+            if (!e.here) continue;
+            boolean solar = e.id.startsWith("solar");
+            // 5 PM that day; three hours ahead for the Sun; big ones also the evening before
+            long today = solar ? e.when - 3 * 3600000L : e.day + 5 * 3600000L;
+            long[] at = e.big ? new long[]{e.day - 19 * 3600000L, today} : new long[]{today};
+            for (int i = 0; i < at.length; i++) {
+                boolean early = at.length == 2 && i == 0;
+                long until = early ? today : Math.max(today + 6 * 3600000L, e.when + 3600000L);
+                String told = "ev:" + e.id + (early ? ":early" : "");
+                if (s.p.getBoolean(told, false) || now >= until) continue;
+                if (now < at[i]) {
+                    next = Math.min(next, at[i]);
+                    continue;
+                }
+                String when = early ? "Tomorrow" : solar ? "Today" : "Tonight";
+                post(c, "events", "Sky events", e.id.hashCode(), "✦ " + when + ": " + e.title, e.detail,
+                        new Intent(c, MainActivity.class).putExtra("key", e.key).putExtra("night", e.when));
+                s.p.edit().putBoolean(told, true).apply();
+            }
+        }
+        return next;
+    }
+
     static void notify(Context c, int id, String title, String text, String key) {
+        post(c, CHANNEL, "Favorite is in view", id, title, text, new Intent(c, MainActivity.class).putExtra("key", key));
+    }
+
+    private static void post(Context c, String channel, String channelName, int id, String title, String text, Intent open) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Favorite is in view", NotificationManager.IMPORTANCE_DEFAULT));
-        Intent open = new Intent(c, MainActivity.class).putExtra("key", key).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        nm.createNotificationChannel(new NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_DEFAULT));
+        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        nm.notify(id, new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_star).setContentTitle(title).setContentText(text)
+        nm.notify(id, new Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_star).setContentTitle(title).setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).build());
     }
 }

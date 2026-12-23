@@ -33,6 +33,7 @@ public final class Sheet {
     final Dialog dialog;
     final LinearLayout box, body;
     private LinearLayout buttons;
+    private View footer;
 
     Sheet(Activity a, Theme theme, String title, String subtitle) {
         this.a = a;
@@ -43,6 +44,8 @@ public final class Sheet {
             @Override
             protected void onMeasure(int w, int h) {
                 int max = (int) (a().getResources().getDisplayMetrics().heightPixels * 0.82f);
+                // the keyboard leaves less room than the screen has, so stay within what is offered
+                if (View.MeasureSpec.getMode(h) != View.MeasureSpec.UNSPECIFIED) max = Math.min(max, View.MeasureSpec.getSize(h));
                 super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST));
             }
         };
@@ -258,6 +261,12 @@ public final class Sheet {
         return this;
     }
 
+    /** Stays put under the scrolling rows, so it is still in view when the keyboard is up. */
+    Sheet footer(View v) {
+        footer = v;
+        return this;
+    }
+
     /** Shows the sheet. Pass a list to fill the middle instead of the rows. */
     void show(View list) {
         if (list != null) {
@@ -268,6 +277,7 @@ public final class Sheet {
             s.addView(body);
             box.addView(s, new LinearLayout.LayoutParams(-1, -2, 1));
         }
+        if (footer != null) box.addView(footer);
         if (buttons != null) box.addView(buttons);
         redden(box, theme);
         dialog.setContentView(box);

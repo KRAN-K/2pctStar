@@ -122,6 +122,12 @@ public final class Astro {
         return new double[]{q[0] / n, q[1] / n, q[2] / n};
     }
 
+    /** Geocentric ecliptic position of the Sun, in astronomical units. */
+    public static double[] sunAt(long ms) { return sunEcl(jd(ms) - 2451543.5); }
+
+    /** Geocentric ecliptic position of the Moon, in Earth radii. */
+    public static double[] moonAt(long ms) { return moonEcl(jd(ms) - 2451543.5); }
+
     /** Lit fraction of the Moon, 0..1. */
     public static double moonLit(long ms) {
         double d = jd(ms) - 2451543.5;

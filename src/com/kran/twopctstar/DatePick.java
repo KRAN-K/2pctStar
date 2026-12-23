@@ -5,7 +5,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -14,11 +16,17 @@ import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** A one tap calendar in the app's theme, with the darkest and brightest Moon nights marked. */
 public final class DatePick {
-    public interface Picked { void night(long ms); }
+    public interface Picked {
+        void night(long ms);
+        void event(Events.Event e);
+    }
 
     static final int FIRST_YEAR = 1900, LAST_YEAR = 2100;
 
@@ -68,7 +76,7 @@ public final class DatePick {
     private final Calendar chosen, month;
     private final float dp;
     private Sheet sheet;
-    private LinearLayout grid;
+    private LinearLayout grid, list;
     private TextView title;
 
     private DatePick(Activity a, Theme theme, Store store, long showing, Picked picked) {
@@ -141,7 +149,7 @@ public final class DatePick {
     }
 
     private void build() {
-        sheet = new Sheet(a, theme, "Pick a night", "Tap a day to see its sky");
+        sheet = new Sheet(a, theme, "Pick a night", "Tap a day to see its sky. ✦ marks something special.");
         LinearLayout chips = new LinearLayout(a);
         chip(chips, "Tonight", 0);
         chip(chips, "Tomorrow", 1);
@@ -165,6 +173,9 @@ public final class DatePick {
         grid = new LinearLayout(a);
         grid.setOrientation(LinearLayout.VERTICAL);
         sheet.body.addView(grid);
+        list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        sheet.body.addView(list);
         fill();
 
         // any other date, such as a birthday, can be typed
@@ -180,7 +191,7 @@ public final class DatePick {
         in.setBackground(round(theme.button | 0xff000000));
         in.setPadding(px(16), px(10), px(16), px(10));
         typed.addView(in, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView go = tap("Go", 16, theme.panel | 0xff000000, new Runnable() {
+        final TextView go = tap("Go", 16, theme.panel | 0xff000000, new Runnable() {
             public void run() {
                 Calendar c = parse(in.getText().toString());
                 if (c == null) Toast.makeText(a, "Type month/day/year, from " + FIRST_YEAR + " to " + LAST_YEAR, Toast.LENGTH_LONG).show();
@@ -191,8 +202,16 @@ public final class DatePick {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(px(64), px(46));
         p.leftMargin = px(8);
         typed.addView(go, p);
-        sheet.body.addView(typed);
-        sheet.button("Close", false, null).show();
+        // the check mark on the keyboard does the same as Go
+        in.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        in.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int action, KeyEvent key) {
+                if (action != EditorInfo.IME_ACTION_DONE) return false;
+                go.performClick();
+                return true;
+            }
+        });
+        sheet.footer(typed).button("Close", false, null).show();
     }
 
     static Calendar parse(String s) {
@@ -228,6 +247,15 @@ public final class DatePick {
         row = week();
         int lead = month.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY, days = month.getActualMaximum(Calendar.DAY_OF_MONTH);
         Calendar tonight = tonight();
+        Calendar end = (Calendar) month.clone();
+        end.set(Calendar.DAY_OF_MONTH, days);
+        List<Events.Event> events = Events.between(month.getTimeInMillis() + 12 * 3600000L, end.getTimeInMillis(), store.lat(), store.lon());
+        Set<Integer> special = new HashSet<>();
+        Calendar at = Calendar.getInstance();
+        for (Events.Event e : events) {
+            at.setTimeInMillis(e.day);
+            if (e.here) special.add(at.get(Calendar.DAY_OF_MONTH));
+        }
         for (int i = 0; i < 42; i++) {
             if (i > 0 && i % 7 == 0) row = week();
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, px(46), 1);
@@ -241,8 +269,9 @@ public final class DatePick {
             day.set(Calendar.DAY_OF_MONTH, n);
             String mark = moonMark(day);
             boolean isChosen = same(day, chosen), isTonight = same(day, tonight);
-            TextView t = tap(mark.isEmpty() ? String.valueOf(n) : n + "\n" + (mark.equals("New") ? "● new" : "○ full"),
-                    mark.isEmpty() ? 16 : 12.5f, isChosen ? (theme.panel | 0xff000000) : theme.text, new Runnable() {
+            String under = mark.isEmpty() ? "" : mark.equals("New") ? "● new" : "○ full";
+            if (special.contains(n)) under = mark.isEmpty() ? "✦" : under + " ✦";
+            TextView t = tap(under.isEmpty() ? String.valueOf(n) : n + "\n" + under, under.isEmpty() ? 16 : 12.5f, isChosen ? (theme.panel | 0xff000000) : theme.text, new Runnable() {
                         public void run() { pick(day); }
                     });
             if (isChosen) t.setBackground(round(theme.accent));
@@ -252,6 +281,25 @@ public final class DatePick {
                 t.setBackground(g);
             }
             row.addView(t, p);
+        }
+        listEvents(events);
+    }
+
+    /** This month's highlights under the grid; tapping one shows that night. */
+    private void listEvents(List<Events.Event> events) {
+        list.removeAllViews();
+        SimpleDateFormat date = new SimpleDateFormat("EEE d", Locale.US);
+        for (final Events.Event e : events) {
+            TextView t = Sheet.text(a, "✦ " + date.format(new Date(e.day)) + "  " + e.title + (e.here ? "" : " (not from here)"), 14, theme.text);
+            t.setPadding(px(8), px(9), px(8), px(9));
+            if (!e.here) t.setAlpha(0.55f);
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    sheet.dialog.dismiss();
+                    picked.event(e);
+                }
+            });
+            list.addView(t);
         }
     }
 
