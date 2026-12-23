@@ -2,14 +2,20 @@ package com.kran.twopctstar;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
-import android.graphics.Paint;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.util.TypedValue;
+import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.GeomagneticField;
 import android.hardware.Sensor;
@@ -31,7 +37,6 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -59,7 +64,8 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private FrameLayout root;
     private TextView status, cardTitle, cardText, timeText;
     private LinearLayout card, timeBar;
-    private Button favButton, motionButton;
+    private TextView favButton;
+    private LinearLayout motionButton, dock, topArea;
     private SeekBar time;
     private SensorManager sensors;
     private boolean compassWeak;
@@ -108,21 +114,47 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         return t;
     }
 
-    private Button button(String s, final Runnable action) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextSize(12);
-        b.setTextColor(theme.text);
-        b.setBackground(box(theme.button, 14));
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(px(2), px(6), px(2), px(6));
+    private TextView button(String s, boolean primary, final Runnable action) {
+        TextView b = Sheet.text(this, s, 14, primary ? (theme.panel | 0xff000000) : theme.text);
+        b.setGravity(Gravity.CENTER);
+        b.setMaxLines(1);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setMinimumHeight(px(44));
+        b.setBackground(box(primary ? theme.accent : theme.button | 0xff000000, 22));
         b.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) { action.run(); }
         });
         return b;
+    }
+
+    /** One slot of the bottom dock: an icon over a label that never wraps. */
+    private LinearLayout tab(int icon, String name, final Runnable action) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setPadding(0, px(8), 0, px(7));
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), null, box(0xffffffff, 18)));
+        ImageView i = new ImageView(this);
+        i.setImageResource(icon);
+        i.setImageTintList(ColorStateList.valueOf(theme.accent));
+        i.setPadding(px(9), px(2), px(9), px(2));
+        t.addView(i, new LinearLayout.LayoutParams(px(46), px(29)));
+        TextView l = new TextView(this);
+        l.setText(name);
+        l.setTextColor(theme.text);
+        l.setGravity(Gravity.CENTER);
+        l.setSingleLine();
+        l.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_DIP);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, px(17));
+        lp.topMargin = px(2);
+        t.addView(l, lp);
+        t.setContentDescription(name);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { action.run(); }
+        });
+        return t;
     }
 
     private static LinearLayout.LayoutParams weighted(int margin) {
@@ -139,46 +171,50 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         view.listener = this;
         root.addView(view);
 
-        status = label(13, theme.text);
+        topArea = new LinearLayout(this);
+        topArea.setOrientation(LinearLayout.VERTICAL);
+        topArea.setGravity(Gravity.CENTER_HORIZONTAL);
+        status = Sheet.text(this, "", 14, theme.text);
         status.setGravity(Gravity.CENTER);
-        status.setBackground(box(theme.panel & 0x99ffffff, 12));
-        status.setPadding(px(12), px(6), px(12), px(6));
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        top.topMargin = px(8);
-        root.addView(status, top);
+        status.setLineSpacing(px(2), 1);
+        status.setBackground(Sheet.panel(this, theme, 20, false));
+        status.setPadding(px(18), px(8), px(18), px(8));
+        topArea.addView(status, new LinearLayout.LayoutParams(-2, -2));
 
         // deliberately small: a chip under the status box, never a popup
-        updatePill = label(12, theme.accent);
-        updatePill.setBackground(box(theme.panel, 12));
+        updatePill = Sheet.text(this, "", 12.5f, theme.accent);
+        updatePill.setBackground(Sheet.panel(this, theme, 14, false));
         updatePill.setPadding(px(12), px(6), px(12), px(6));
         updatePill.setVisibility(View.GONE);
         updatePill.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { offerUpdate(); }
         });
-        FrameLayout.LayoutParams under = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
-        under.topMargin = px(70);
-        under.rightMargin = px(8);
-        root.addView(updatePill, under);
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-2, -2);
+        under.topMargin = px(6);
+        topArea.addView(updatePill, under);
+        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        top.topMargin = px(8);
+        root.addView(topArea, top);
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(px(6), 0, px(6), px(8));
+        bottom.setPadding(px(8), 0, px(8), px(8));
 
         card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(box(theme.panel, 18));
-        card.setPadding(px(16), px(12), px(16), px(10));
-        card.addView(cardTitle = label(20, theme.accent));
-        card.addView(cardText = label(13, theme.text));
+        card.setBackground(Sheet.panel(this, theme, 24, false));
+        card.setPadding(px(16), px(12), px(16), px(12));
+        card.addView(cardTitle = Sheet.text(this, "", 22, theme.accent));
+        card.addView(cardText = Sheet.text(this, "", 14, theme.text));
         LinearLayout actions = new LinearLayout(this);
-        actions.setPadding(0, px(8), 0, 0);
-        actions.addView(favButton = button("☆ Favorite", new Runnable() {
+        actions.setPadding(0, px(10), 0, 0);
+        actions.addView(favButton = button("☆ Favorite", false, new Runnable() {
             public void run() { toggleFavorite(); }
         }), weighted(px(3)));
-        actions.addView(button("➜ Guide me", new Runnable() {
+        actions.addView(button("➜ Guide me", true, new Runnable() {
             public void run() { guide(view.selected); }
         }), weighted(px(3)));
-        actions.addView(button("✕ Close", new Runnable() {
+        actions.addView(button("✕ Close", false, new Runnable() {
             public void run() { closeCard(); }
         }), weighted(px(3)));
         card.addView(actions);
@@ -187,14 +223,17 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
 
         timeBar = new LinearLayout(this);
         timeBar.setOrientation(LinearLayout.VERTICAL);
-        timeBar.setBackground(box(theme.panel, 18));
-        timeBar.setPadding(px(10), px(8), px(10), px(8));
-        timeText = label(14, theme.accent);
+        timeBar.setBackground(Sheet.panel(this, theme, 24, false));
+        timeBar.setPadding(px(12), px(10), px(12), px(10));
+        timeText = Sheet.text(this, "", 15, theme.accent);
         timeText.setGravity(Gravity.CENTER);
         timeBar.addView(timeText);
         time = new SeekBar(this);
         time.setMax(192); // -24h to +24h in 15 minute steps
         time.setProgress(96);
+        time.setThumbTintList(ColorStateList.valueOf(theme.accent));
+        time.setProgressTintList(ColorStateList.valueOf(theme.accent));
+        time.setPadding(px(16), px(10), px(16), px(10));
         time.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int v, boolean user) {
                 if (user) view.timeOffset = (v - 96) * 900000L;
@@ -204,7 +243,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             public void onStopTrackingTouch(SeekBar s) { }
         });
         timeBar.addView(time);
-        timeBar.addView(button("Back to now", new Runnable() {
+        timeBar.addView(button("Back to now", false, new Runnable() {
             public void run() {
                 view.timeOffset = 0;
                 time.setProgress(96);
@@ -214,39 +253,46 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         timeBar.setVisibility(View.GONE);
         bottom.addView(timeBar);
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setPadding(0, px(6), 0, 0);
-        bar.addView(button("🔍\nFind", new Runnable() {
+        dock = new LinearLayout(this);
+        dock.setBackground(Sheet.panel(this, theme, 26, false));
+        dock.setPadding(px(4), px(2), px(4), px(2));
+        dock.addView(tab(R.drawable.i_find, "Find", new Runnable() {
             public void run() { find(); }
-        }), weighted(px(2)));
-        bar.addView(button("🌙\nTonight", new Runnable() {
+        }), weighted(0));
+        dock.addView(tab(R.drawable.i_moon, "Tonight", new Runnable() {
             public void run() { tonight(); }
-        }), weighted(px(2)));
-        bar.addView(button("★\nFavorites", new Runnable() {
+        }), weighted(0));
+        dock.addView(tab(R.drawable.i_heart, "Favorites", new Runnable() {
             public void run() { favorites(); }
-        }), weighted(px(2)));
-        bar.addView(button("⏱\nTime", new Runnable() {
+        }), weighted(0));
+        dock.addView(tab(R.drawable.i_time, "Time", new Runnable() {
             public void run() { timeBar.setVisibility(timeBar.getVisibility() == View.GONE ? View.VISIBLE : View.GONE); }
-        }), weighted(px(2)));
-        bar.addView(motionButton = button("🧭\nMotion ✓", new Runnable() {
+        }), weighted(0));
+        dock.addView(motionButton = tab(R.drawable.i_motion, "Motion", new Runnable() {
             public void run() { toggleMotion(); }
-        }), weighted(px(2)));
-        bar.addView(button("⚙\nMore", new Runnable() {
+        }), weighted(0));
+        dock.addView(tab(R.drawable.i_more, "More", new Runnable() {
             public void run() { settings(); }
-        }), weighted(px(2)));
-        bottom.addView(bar);
+        }), weighted(0));
+        LinearLayout.LayoutParams dp0 = new LinearLayout.LayoutParams(-1, -2);
+        dp0.topMargin = px(6);
+        bottom.addView(dock, dp0);
         root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        // keep star names out from under the controls
+        final View[] covers = {status, updatePill, card, timeBar, dock};
+        view.setCovers(covers);
         setContentView(root);
-        applyNight();
+        showMotion();
+        Sheet.redden(root, theme);
     }
 
-    private void applyNight() {
-        if (theme.red) {
-            Paint red = new Paint();
-            red.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(new float[]{
-                    .5f, .5f, .3f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0})));
-            root.setLayerType(View.LAYER_TYPE_HARDWARE, red);
-        } else root.setLayerType(View.LAYER_TYPE_NONE, null);
+    /** The motion tab is lit while the compass is steering. */
+    private void showMotion() {
+        boolean on = view.motion;
+        motionButton.getChildAt(0).setBackground(on ? box((theme.accent & 0x00ffffff) | 0x40000000, 15) : null);
+        motionButton.getChildAt(0).setAlpha(on ? 1f : 0.45f);
+        motionButton.setContentDescription(on ? "Motion on" : "Motion off");
     }
 
     private boolean hasRotationSensor() {
@@ -381,7 +427,13 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private void checked(Updater.Release r, String problem, boolean asked) {
         if (isFinishing() || isDestroyed()) return;
         if (r == null) {
-            if (asked) toast("Could not check for updates. " + (problem == null ? "Are you online?" : problem));
+            if (asked)
+                new Sheet(this, theme, "Couldn't check for updates", null)
+                        .message(problem == null ? "Are you online?" : problem)
+                        .button("Close", false, null)
+                        .button(store.p.getString("token", "").isEmpty() ? "Add key" : "Change key", true, new Runnable() {
+                            public void run() { chooseToken(); }
+                        }).show();
             return;
         }
         store.p.edit().putLong("checked", System.currentTimeMillis())
@@ -404,44 +456,54 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private void offerUpdate() {
         if (update == null) return;
         final int code = update.code;
-        new AlertDialog.Builder(this).setTitle("Version " + update.name + " is available")
-                .setMessage((update.notes.isEmpty() ? "" : update.notes + "\n\n") + "Download opens your browser. Then open the file to install it.")
-                .setPositiveButton("Download", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
+        new Sheet(this, theme, "Version " + update.name + " is ready", "You have " + versionName())
+                .message((update.notes.isEmpty() ? "" : update.notes + "\n\n") + "Download opens your browser. Then open the file to install it.")
+                .button("Skip this one", false, new Runnable() {
+                    public void run() {
+                        store.p.edit().putInt("skipped", code).apply();
+                        showPill();
+                    }
+                })
+                .button("Later", false, null)
+                .button("Download", true, new Runnable() {
+                    public void run() {
                         try {
                             startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updater.DOWNLOAD)));
                         } catch (android.content.ActivityNotFoundException e) {
                             toast("No browser found on this device");
                         }
                     }
-                })
-                .setNegativeButton("Later", null)
-                .setNeutralButton("Skip this one", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        store.p.edit().putInt("skipped", code).apply();
-                        showPill();
-                    }
                 }).show();
     }
 
+    private EditText field(String value, String hint) {
+        EditText in = new EditText(this);
+        in.setSingleLine();
+        in.setText(value);
+        in.setHint(hint);
+        in.setTextColor(theme.text);
+        in.setHintTextColor((theme.text & 0x00ffffff) | 0x77000000);
+        in.setBackground(box(theme.button | 0xff000000, 24));
+        in.setPadding(px(18), px(12), px(18), px(12));
+        return in;
+    }
+
     private void chooseToken() {
-        final EditText in = new EditText(this);
+        final EditText in = field("", store.p.getString("token", "").isEmpty() ? "Paste a read-only key" : "Key saved. Paste to replace");
         in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        in.setHint(store.p.getString("token", "").isEmpty() ? "Paste a read-only GitHub key" : "A key is saved. Paste to replace it");
-        new AlertDialog.Builder(this).setTitle("GitHub key (private repository only)").setView(in)
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        String t = in.getText().toString().trim();
-                        if (!t.isEmpty()) {
-                            store.p.edit().putString("token", t).apply();
-                            checkForUpdate(true);
-                        }
-                    }
-                })
-                .setNeutralButton("Remove key", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { store.p.edit().remove("token").apply(); }
-                })
-                .setNegativeButton("Cancel", null).show();
+        Sheet s = new Sheet(this, theme, "GitHub key", "Only needed while the repository is private");
+        s.body.addView(in);
+        s.button("Remove key", false, new Runnable() {
+            public void run() { store.p.edit().remove("token").apply(); }
+        }).button("Cancel", false, null).button("Save", true, new Runnable() {
+            public void run() {
+                String t = in.getText().toString().trim();
+                if (!t.isEmpty()) {
+                    store.p.edit().putString("token", t).apply();
+                    checkForUpdate(true);
+                }
+            }
+        }).show();
     }
 
     private void reschedule() {
@@ -455,7 +517,8 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private String clock(long ms) { return new SimpleDateFormat("EEE h:mm a", Locale.US).format(new Date(ms)); }
 
     private void updateStatus() {
-        String s = String.format(Locale.US, "%s %.0f°  •  %.0f° up\n%s", Astro.compass(view.viewAz()), view.viewAz(), view.viewAlt(), store.place());
+        double h = view.viewAlt();
+        String s = String.format(Locale.US, "%s %.0f°  •  %.0f° %s\n%s", Astro.compass(view.viewAz()), view.viewAz(), Math.abs(h), h < -0.5 ? "below horizon" : "up", store.place());
         if (view.timeOffset != 0) s += "  •  " + clock(view.now());
         if (view.motion && compassWeak) s += "\nWave the phone in a figure 8 to fix the compass";
         status.setText(s);
@@ -509,7 +572,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
 
     @Override
     public void onManual() {
-        motionButton.setText("🧭\nMotion ✕");
+        showMotion();
     }
 
     private void closeCard() {
@@ -525,7 +588,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         }
         view.motion = !view.motion;
         if (!view.motion) view.setManual(view.viewAz(), view.viewAlt());
-        motionButton.setText(view.motion ? "🧭\nMotion ✓" : "🧭\nMotion ✕");
+        showMotion();
     }
 
     private void toggleFavorite() {
@@ -555,24 +618,25 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         return a >= 0 ? "up " + Math.round(a) + "° " + Astro.compass(Astro.azimuth(e)) : "below horizon";
     }
 
-    /** A tappable two line list; picking a row guides you to it. */
-    private AlertDialog list(String title, final List<Sky.Obj> items, List<String> lines, View header) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(px(12), px(4), px(12), 0);
-        if (header != null) box.addView(header);
-        ListView lv = new ListView(this);
-        lv.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, lines));
-        box.addView(lv);
-        final AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(box).setNegativeButton("Close", null).create();
-        lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            public void onItemClick(AdapterView<?> a, View v, int pos, long id) {
-                d.dismiss();
-                guide(items.get(pos));
-            }
-        });
-        d.show();
-        return d;
+    private static int icon(Sky.Obj o) {
+        if (o.body == 1) return R.drawable.i_moon;
+        if (o.type == Sky.PLANET) return R.drawable.i_gps;
+        if (o.type == Sky.CONSTELLATION) return R.drawable.i_motion;
+        if (o.type == Sky.DEEP) return R.drawable.i_eye;
+        return R.drawable.i_heart;
+    }
+
+    /** A sheet of objects; picking one guides you to it. */
+    private void list(String title, String subtitle, List<Sky.Obj> items, List<String> lines) {
+        Sheet s = new Sheet(this, theme, title, subtitle);
+        for (int i = 0; i < items.size(); i++) {
+            final Sky.Obj o = items.get(i);
+            s.row(icon(o), o.name, lines.get(i), new Runnable() {
+                public void run() { guide(o); }
+            });
+        }
+        if (items.isEmpty()) s.message("Nothing to show right now.");
+        s.button("Close", false, null).show();
     }
 
     private void find() {
@@ -583,45 +647,60 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                 return Double.compare(a.mag, b.mag);
             }
         });
-        final ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>());
-        final Runnable[] filter = new Runnable[1];
-        final EditText in = new EditText(this);
-        in.setHint("Star, planet, constellation, M31…");
-        in.setSingleLine();
-        filter[0] = new Runnable() {
+        final ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, new ArrayList<String>()) {
+            @Override
+            public View getView(int pos, View old, ViewGroup parent) {
+                TextView t = old instanceof TextView ? (TextView) old : Sheet.text(MainActivity.this, "", 16, theme.text);
+                Sky.Obj o = shown.get(pos);
+                SpannableString words = new SpannableString(o.name + "\n" + o.sub);
+                words.setSpan(new RelativeSizeSpan(0.78f), o.name.length(), words.length(), 0);
+                words.setSpan(new ForegroundColorSpan((theme.text & 0x00ffffff) | 0xa0000000), o.name.length(), words.length(), 0);
+                t.setText(words);
+                android.graphics.drawable.Drawable d = getDrawable(icon(o)).mutate();
+                d.setTint(theme.accent);
+                d.setBounds(0, 0, px(24), px(24));
+                t.setCompoundDrawables(d, null, null, null);
+                t.setCompoundDrawablePadding(px(16));
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setPadding(px(12), px(9), px(12), px(9));
+                return t;
+            }
+        };
+        final EditText in = field("", "Star, planet, constellation, M31…");
+        final Runnable filter = new Runnable() {
             public void run() {
                 String q = in.getText().toString().trim().toLowerCase(Locale.ROOT);
                 shown.clear();
+                ad.setNotifyOnChange(false);
                 ad.clear();
                 for (Sky.Obj o : pool) {
                     if (shown.size() >= 60) break;
                     if (!q.isEmpty() && !o.name.toLowerCase(Locale.ROOT).contains(q)) continue;
                     shown.add(o);
-                    ad.add(o.name + "\n" + o.sub);
+                    ad.add(o.name);
                 }
+                ad.notifyDataSetChanged();
             }
         };
         in.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            public void onTextChanged(CharSequence s, int a, int b, int c) { filter[0].run(); }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { filter.run(); }
             public void afterTextChanged(Editable s) { }
         });
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(px(16), px(4), px(16), 0);
-        box.addView(in);
+        filter.run();
+        final Sheet s = new Sheet(this, theme, "Find in the sky", "Pick one and follow the arrow");
+        s.body.addView(in);
         ListView lv = new ListView(this);
         lv.setAdapter(ad);
-        box.addView(lv);
-        filter[0].run();
-        final AlertDialog d = new AlertDialog.Builder(this).setTitle("Find in the sky").setView(box).setNegativeButton("Close", null).create();
+        lv.setDivider(new ColorDrawable((theme.accent & 0x00ffffff) | 0x22000000));
+        lv.setDividerHeight(px(1));
         lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             public void onItemClick(AdapterView<?> a, View v, int pos, long id) {
-                d.dismiss();
+                s.dialog.dismiss();
                 guide(shown.get(pos));
             }
         });
-        d.show();
+        s.button("Close", false, null).show(lv);
     }
 
     private void tonight() {
@@ -637,9 +716,9 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             long t = Visibility.next(o, now, 18, store.lat(), store.lon(), 10, dirs);
             if (t < 0) continue;
             items.add(o);
-            lines.add(o.name + "\n" + (t == now ? "Visible now, " + upNow(o) : "From about " + clock(t)));
+            lines.add(t == now ? "Visible now, " + upNow(o) : "From about " + clock(t));
         }
-        list("Coming up in the next 18 hours", items, lines, null);
+        list("Tonight's sky", "Coming up in the next 18 hours", items, lines);
     }
 
     private void favorites() {
@@ -654,108 +733,153 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         });
         for (Sky.Obj o : items) {
             long now = System.currentTimeMillis(), t = Visibility.next(o, now, 48, store.lat(), store.lon(), store.minAlt(), Alerts.dirs(store));
-            String when = t < 0 ? "not visible in the next 2 days" : t == now ? "in view now" : "next in view " + clock(t);
-            lines.add("★ " + o.name + "\n" + when);
+            lines.add(t < 0 ? "Not visible in the next 2 days" : t == now ? "In view now" : "Next in view " + clock(t));
         }
-        if (items.isEmpty()) toast("No favorites yet. Tap a star, planet or constellation name, then ☆ Favorite.");
-        else list("Favorites", items, lines, null);
+        if (items.isEmpty())
+            new Sheet(this, theme, "Your favorites", "Nothing saved yet")
+                    .message("Tap a star, planet or constellation name in the sky, then ☆ Favorite. You'll get a heads up when it's in view.")
+                    .button("Got it", true, null).show();
+        else list("Your favorites", "Tap one to be guided to it", items, lines);
     }
 
+    private static final String[] SKIES = {"Dark site, all stars", "Town or suburb", "Bright city"};
+
     private void settings() {
-        String[] items = {"Theme: " + theme.name, "What to show", "Sky conditions", "Notifications: minimum height (" + store.minAlt() + "°)",
-                "Notifications: directions I can see", "Set my location by hand", "Use phone location",
-                "Compass nudge: " + store.p.getInt("nudge", 0) + "°", "Send a test notification", "Check for updates",
-                "Check automatically: " + (store.on("autoUpdate") ? "on" : "off"), "GitHub key for updates", "About"};
-        new AlertDialog.Builder(this).setTitle("More").setItems(items, new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface d, int i) {
-                if (i == 0) chooseTheme();
-                else if (i == 1) chooseShown();
-                else if (i == 2) chooseSky();
-                else if (i == 3) chooseAlt();
-                else if (i == 4) chooseDirs();
-                else if (i == 5) choosePlace();
-                else if (i == 6) {
-                    store.set("manualPlace", false);
-                    ask();
-                    startLocation();
-                } else if (i == 7) chooseNudge();
-                else if (i == 8) {
-                    ask();
-                    Alerts.notify(MainActivity.this, 1, "★ Test from 2% Star", "Notifications are working.", "p:Moon");
-                } else if (i == 9) checkForUpdate(true);
-                else if (i == 10) store.set("autoUpdate", !store.on("autoUpdate"));
-                else if (i == 11) chooseToken();
-                else about();
-            }
-        }).show();
+        new Sheet(this, theme, "Make it yours", "2% Star " + versionName())
+                .section("Look")
+                .row(R.drawable.i_theme, "Theme", theme.name, new Runnable() {
+                    public void run() { chooseTheme(); }
+                })
+                .row(R.drawable.i_eye, "What to show", "Lines, names, Milky Way and more", new Runnable() {
+                    public void run() { chooseShown(); }
+                })
+                .row(R.drawable.i_cloud, "Sky conditions", SKIES[store.p.getInt("skyQuality", 0)], new Runnable() {
+                    public void run() { chooseSky(); }
+                })
+                .section("Alerts")
+                .row(R.drawable.i_height, "Minimum height", store.minAlt() + "° above the horizon", new Runnable() {
+                    public void run() { chooseAlt(); }
+                })
+                .row(R.drawable.i_motion, "Directions I can see", "Skip alerts for blocked views", new Runnable() {
+                    public void run() { chooseDirs(); }
+                })
+                .row(R.drawable.i_bell, "Send a test notification", null, new Runnable() {
+                    public void run() {
+                        ask();
+                        Alerts.notify(MainActivity.this, 1, "★ Test from 2% Star", "Notifications are working.", "p:Moon");
+                    }
+                })
+                .section("Location and compass")
+                .row(R.drawable.i_gps, "Use phone location", store.place(), new Runnable() {
+                    public void run() {
+                        store.set("manualPlace", false);
+                        ask();
+                        startLocation();
+                    }
+                })
+                .row(R.drawable.i_pin, "Set my location by hand", null, new Runnable() {
+                    public void run() { choosePlace(); }
+                })
+                .row(R.drawable.i_motion, "Compass nudge", store.p.getInt("nudge", 0) + "°", new Runnable() {
+                    public void run() { chooseNudge(); }
+                })
+                .section("Updates")
+                .row(R.drawable.i_update, "Check for updates", null, new Runnable() {
+                    public void run() { checkForUpdate(true); }
+                })
+                .toggle(R.drawable.i_time, "Check automatically", "Once a day, quietly", store.on("autoUpdate"), new Sheet.Toggled() {
+                    public void set(boolean on) { store.set("autoUpdate", on); }
+                })
+                .row(R.drawable.i_key, "GitHub key", "For a private repository", new Runnable() {
+                    public void run() { chooseToken(); }
+                })
+                .row(R.drawable.i_info, "About", null, new Runnable() {
+                    public void run() { about(); }
+                })
+                .button("Close", false, null).show();
     }
 
     private void chooseTheme() {
-        String[] names = new String[Theme.ALL.length];
-        for (int i = 0; i < names.length; i++) names[i] = Theme.ALL[i].name;
-        new AlertDialog.Builder(this).setTitle("Theme").setSingleChoiceItems(names, store.p.getInt("theme", 0), new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface d, int i) {
-                store.p.edit().putInt("theme", i).apply();
-                d.dismiss();
-                recreate();
-            }
-        }).show();
+        Sheet s = new Sheet(this, theme, "Theme", "Pick your sky");
+        for (int i = 0; i < Theme.ALL.length; i++) {
+            final int n = i;
+            Theme t = Theme.ALL[i];
+            int[] swatch = t.red ? new int[]{0xffff4030, 0xff3a0500} : new int[]{t.accent | 0xff000000, t.milky, t.button | 0xff000000};
+            s.choice(swatch, t.name, null, t == theme, new Runnable() {
+                public void run() {
+                    store.p.edit().putInt("theme", n).apply();
+                    recreate();
+                }
+            });
+        }
+        s.button("Close", false, null).show();
     }
 
     private void chooseShown() {
-        final String[] keys = {"lines", "names", "milky", "ground", "deep", "meteors", "alerts"};
+        String[] keys = {"lines", "names", "milky", "ground", "deep", "meteors", "alerts"};
         String[] names = {"Constellation lines", "Names", "Milky Way", "Shade the ground", "Deep sky objects", "Shooting stars", "Favorite notifications"};
-        boolean[] on = new boolean[keys.length];
-        for (int i = 0; i < keys.length; i++) on[i] = store.on(keys[i]);
-        new AlertDialog.Builder(this).setTitle("What to show")
-                .setMultiChoiceItems(names, on, new DialogInterface.OnMultiChoiceClickListener() {
-                    public void onClick(DialogInterface d, int i, boolean v) {
-                        store.set(keys[i], v);
-                        view.refresh();
-                        reschedule();
-                    }
-                }).setPositiveButton("Done", null).show();
+        int[] icons = {R.drawable.i_motion, R.drawable.i_info, R.drawable.i_cloud, R.drawable.i_height, R.drawable.i_eye, R.drawable.i_heart, R.drawable.i_bell};
+        Sheet s = new Sheet(this, theme, "What to show", null);
+        for (int i = 0; i < keys.length; i++) {
+            final String key = keys[i];
+            s.toggle(icons[i], names[i], null, store.on(key), new Sheet.Toggled() {
+                public void set(boolean on) {
+                    store.set(key, on);
+                    view.refresh();
+                    reschedule();
+                }
+            });
+        }
+        s.button("Done", true, null).show();
     }
 
     private void chooseSky() {
-        new AlertDialog.Builder(this).setTitle("Show the stars I would see from")
-                .setSingleChoiceItems(new String[]{"A dark site (all stars)", "A town or suburb", "A bright city"}, store.p.getInt("skyQuality", 0), new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int i) {
-                        store.p.edit().putInt("skyQuality", i).apply();
-                        view.refresh();
-                        d.dismiss();
-                    }
-                }).show();
+        Sheet s = new Sheet(this, theme, "Sky conditions", "Show the stars you would see from");
+        for (int i = 0; i < SKIES.length; i++) {
+            final int n = i;
+            s.choice(null, SKIES[i], null, store.p.getInt("skyQuality", 0) == i, new Runnable() {
+                public void run() {
+                    store.p.edit().putInt("skyQuality", n).apply();
+                    view.refresh();
+                }
+            });
+        }
+        s.button("Close", false, null).show();
     }
 
     private void chooseAlt() {
-        final int[] v = {5, 10, 15, 25, 40};
-        new AlertDialog.Builder(this).setTitle("Height needed to clear trees and buildings")
-                .setItems(new String[]{"5°", "10°", "15°", "25°", "40°"}, new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int i) {
-                        store.p.edit().putInt("minAlt", v[i]).apply();
-                        reschedule();
-                    }
-                }).show();
+        Sheet s = new Sheet(this, theme, "Minimum height", "High enough to clear trees and buildings");
+        for (final int v : new int[]{5, 10, 15, 25, 40})
+            s.choice(null, v + "°", null, store.minAlt() == v, new Runnable() {
+                public void run() {
+                    store.p.edit().putInt("minAlt", v).apply();
+                    reschedule();
+                }
+            });
+        s.button("Close", false, null).show();
     }
 
     private void chooseDirs() {
-        boolean[] on = Alerts.dirs(store);
-        new AlertDialog.Builder(this).setTitle("Clear view toward")
-                .setMultiChoiceItems(new String[]{"North", "East", "South", "West"}, on, new DialogInterface.OnMultiChoiceClickListener() {
-                    public void onClick(DialogInterface d, int i, boolean v) {
-                        store.set("dir" + i, v);
-                        reschedule();
-                    }
-                }).setPositiveButton("Done", null).show();
+        Sheet s = new Sheet(this, theme, "Clear view toward", "Turn off the directions that are blocked");
+        String[] names = {"North", "East", "South", "West"};
+        for (int i = 0; i < 4; i++) {
+            final int n = i;
+            s.toggle(0, names[i], null, store.dir(i), new Sheet.Toggled() {
+                public void set(boolean on) {
+                    store.set("dir" + n, on);
+                    reschedule();
+                }
+            });
+        }
+        s.button("Done", true, null).show();
     }
 
     private void choosePlace() {
-        final EditText in = new EditText(this);
-        in.setInputType(InputType.TYPE_CLASS_TEXT);
-        in.setText(String.format(Locale.US, "%.4f, %.4f", store.lat(), store.lon()));
-        new AlertDialog.Builder(this).setTitle("Latitude, longitude").setView(in).setPositiveButton("Save", new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface d, int w) {
+        final EditText in = field(String.format(Locale.US, "%.4f, %.4f", store.lat(), store.lon()), "Latitude, longitude");
+        Sheet s = new Sheet(this, theme, "My location", "Latitude, longitude");
+        s.body.addView(in);
+        s.button("Cancel", false, null).button("Save", true, new Runnable() {
+            public void run() {
                 try {
                     String[] p = in.getText().toString().split(",");
                     double lat = Double.parseDouble(p[0].trim()), lon = Double.parseDouble(p[1].trim());
@@ -768,24 +892,25 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                     toast("Use two numbers like 42.87, -112.45");
                 }
             }
-        }).setNegativeButton("Cancel", null).show();
+        }).show();
     }
 
     private void chooseNudge() {
-        final int[] v = {-10, -5, -2, 0, 2, 5, 10};
-        new AlertDialog.Builder(this).setTitle("Add to the compass heading if stars look sideways")
-                .setItems(new String[]{"-10°", "-5°", "-2°", "Reset to 0°", "+2°", "+5°", "+10°"}, new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int i) {
-                        store.p.edit().putInt("nudge", v[i] == 0 ? 0 : store.p.getInt("nudge", 0) + v[i]).apply();
-                    }
-                }).show();
+        Sheet s = new Sheet(this, theme, "Compass nudge", "Now " + store.p.getInt("nudge", 0) + "°. Use if the stars look shifted sideways.");
+        for (final int v : new int[]{-10, -5, -2, 0, 2, 5, 10})
+            s.choice(null, v == 0 ? "Reset to 0°" : (v > 0 ? "+" : "") + v + "°", null, false, new Runnable() {
+                public void run() {
+                    store.p.edit().putInt("nudge", v == 0 ? 0 : store.p.getInt("nudge", 0) + v).apply();
+                }
+            });
+        s.button("Close", false, null).show();
     }
 
     private void about() {
-        new AlertDialog.Builder(this).setTitle("2% Star " + versionName())
-                .setMessage("Point your phone at the sky.\nDrag to look around, pinch to zoom, tap anything for details.\n\n"
+        new Sheet(this, theme, "2% Star " + versionName(), null)
+                .message("Point your phone at the sky.\nDrag to look around, pinch to zoom, tap anything for details.\n\n"
                         + "Star, constellation and Messier data from d3-celestial, © 2015 Olaf Frohn, BSD license.")
-                .setPositiveButton("OK", null).show();
+                .button("Close", true, null).show();
     }
 
     private void openFrom(Intent i) {

@@ -55,6 +55,8 @@ public class SkyView extends View {
     private final List<RectF> labels = new ArrayList<>();
     private final double[][] bodies = new double[9][];
     private long bodiesAt;
+    private View[] covers = {};
+    private int covered;
     private float downX, downY, lastX, lastY;
     private boolean moved;
 
@@ -78,6 +80,21 @@ public class SkyView extends View {
         });
         refresh();
         setManual(az, alt);
+    }
+
+    /** Controls that float over the sky; names are not drawn underneath them. */
+    void setCovers(View[] v) { covers = v; }
+
+    private void reserveCovers() {
+        int[] mine = new int[2], theirs = new int[2];
+        getLocationInWindow(mine);
+        for (View v : covers) {
+            if (!v.isShown() || v.getWidth() == 0) continue;
+            v.getLocationInWindow(theirs);
+            float x = theirs[0] - mine[0], y = theirs[1] - mine[1];
+            labels.add(new RectF(x, y, x + v.getWidth(), y + v.getHeight()));
+        }
+        covered = labels.size();
     }
 
     long now() { return System.currentTimeMillis() + timeOffset; }
@@ -163,6 +180,7 @@ public class SkyView extends View {
         hitObj.clear();
         hitPos.clear();
         labels.clear();
+        reserveCovers();
         double sunAlt = Astro.altitude(bodies[0]);
         double day = Math.max(0, Math.min(1, (sunAlt + 12) / 18));
         canvas.drawColor(Color.rgb((int) (Color.red(theme.sky) + 25 * day), (int) (Color.green(theme.sky) + 50 * day), (int) (Color.blue(theme.sky) + 80 * day)));
@@ -228,7 +246,12 @@ public class SkyView extends View {
             if (project(dir(i * 45, 0), a)) {
                 text.setTextSize((i % 2 == 0 ? 20 : 13) * dp);
                 text.setColor(i == 0 ? 0xffff8a70 : theme.compass);
-                c.drawText(n[i], a[0], a[1] - 8 * dp, text);
+                {
+                    RectF at = new RectF(a[0] - 14 * dp, a[1] - 30 * dp, a[0] + 14 * dp, a[1]);
+                    boolean hidden = false;
+                    for (int k = 0; k < covered; k++) hidden |= RectF.intersects(labels.get(k), at);
+                    if (!hidden) c.drawText(n[i], a[0], a[1] - 8 * dp, text);
+                }
             }
     }
 
@@ -270,7 +293,7 @@ public class SkyView extends View {
         text.setColor(color);
         text.setTextAlign(Paint.Align.LEFT);
         RectF r = new RectF(x, y - size * dp, x + text.measureText(s), y + 3 * dp);
-        if (!force) for (RectF o : labels) if (RectF.intersects(o, r)) return;
+        for (int i = 0; i < (force ? covered : labels.size()); i++) if (RectF.intersects(labels.get(i), r)) return;
         labels.add(r);
         c.drawText(s, x, y, text);
     }
