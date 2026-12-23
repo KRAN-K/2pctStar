@@ -7,7 +7,8 @@ A live star and constellation map for Android 8 and newer. Turn the phone and th
 - Motion mode (compass and tilt sensors), or drag and pinch
 - Search with an arrow that guides you to the object
 - Favorites, with a notification when one is high enough, the sky is dark and it is in a direction you can see
-- Tonight list, rise and set times, time travel, meteor showers
+- Calendar: tap any date from 1900 to 2100 to see that night's sky
+- Tonight list, rise and set times, meteor showers
 - Six themes, including red night vision
 
 Notifications cannot account for clouds, and may arrive some minutes late because the app does not use exact alarms.

@@ -65,6 +65,8 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private FrameLayout root;
     private TextView status, cardTitle, cardText, timeText;
     private LinearLayout card, timeBar;
+    private TextView dateButton;
+    private long nightStart;
     private TextView favButton;
     private LinearLayout motionButton, dock, topArea;
     private SeekBar time;
@@ -228,18 +230,30 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         timeBar.setOrientation(LinearLayout.VERTICAL);
         timeBar.setBackground(Sheet.panel(this, theme, 24, false));
         timeBar.setPadding(px(12), px(10), px(12), px(10));
-        timeText = Sheet.text(this, "", 15, theme.accent);
+        LinearLayout days = new LinearLayout(this);
+        days.setGravity(Gravity.CENTER_VERTICAL);
+        days.addView(button("‹", false, new Runnable() {
+            public void run() { shiftDays(-1); }
+        }), new LinearLayout.LayoutParams(px(46), -2));
+        days.addView(dateButton = button("", true, new Runnable() {
+            public void run() { pickDate(); }
+        }), weighted(px(6)));
+        days.addView(button("›", false, new Runnable() {
+            public void run() { shiftDays(1); }
+        }), new LinearLayout.LayoutParams(px(46), -2));
+        timeBar.addView(days);
+        timeText = Sheet.text(this, "", 14, theme.text);
         timeText.setGravity(Gravity.CENTER);
+        timeText.setPadding(0, px(8), 0, 0);
         timeBar.addView(timeText);
         time = new SeekBar(this);
-        time.setMax(192); // -24h to +24h in 15 minute steps
-        time.setProgress(96);
+        time.setMax(96); // noon to noon in 15 minute steps: one whole night
         time.setThumbTintList(ColorStateList.valueOf(theme.accent));
         time.setProgressTintList(ColorStateList.valueOf(theme.accent));
         time.setPadding(px(16), px(10), px(16), px(10));
         time.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int v, boolean user) {
-                if (user) view.timeOffset = (v - 96) * 900000L;
+                if (user) view.timeOffset = nightStart + v * 900000L - System.currentTimeMillis();
                 updateStatus();
             }
             public void onStartTrackingTouch(SeekBar s) { }
@@ -249,7 +263,6 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         timeBar.addView(button("Back to now", false, new Runnable() {
             public void run() {
                 view.timeOffset = 0;
-                time.setProgress(96);
                 timeBar.setVisibility(View.GONE);
             }
         }));
@@ -268,8 +281,16 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         dock.addView(tab(R.drawable.i_heart, "Favorites", new Runnable() {
             public void run() { favorites(); }
         }), weighted(0));
-        dock.addView(tab(R.drawable.i_time, "Time", new Runnable() {
-            public void run() { timeBar.setVisibility(timeBar.getVisibility() == View.GONE ? View.VISIBLE : View.GONE); }
+        dock.addView(tab(R.drawable.i_date, "Date", new Runnable() {
+            public void run() {
+                if (timeBar.getVisibility() == View.VISIBLE) timeBar.setVisibility(View.GONE);
+                else {
+                    closeCard();
+                    timeBar.setVisibility(View.VISIBLE);
+                    updateStatus();
+                    pickDate(); // straight to the calendar
+                }
+            }
         }), weighted(0));
         dock.addView(motionButton = tab(R.drawable.i_motion, "Motion", new Runnable() {
             public void run() { toggleMotion(); }
@@ -565,15 +586,50 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         }.start();
     }
 
+    private void showNight(long ms) {
+        view.timeOffset = ms - System.currentTimeMillis();
+        timeBar.setVisibility(View.VISIBLE);
+        updateStatus();
+    }
+
+    private void pickDate() {
+        DatePick.show(this, theme, store, view.now(), new DatePick.Picked() {
+            public void night(long ms) { showNight(ms); }
+        });
+    }
+
+    /** Same clock time, a night earlier or later. */
+    private void shiftDays(int by) {
+        java.util.Calendar c;
+        if (view.timeOffset == 0) { // from "now", step to an evening rather than the same hour of another day
+            c = DatePick.tonight();
+            c.add(java.util.Calendar.DAY_OF_MONTH, by);
+            c.setTimeInMillis(DatePick.evening(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH), store.lat(), store.lon()));
+        } else {
+            c = java.util.Calendar.getInstance();
+            c.setTimeInMillis(view.now());
+            c.add(java.util.Calendar.DAY_OF_MONTH, by);
+        }
+        int y = c.get(java.util.Calendar.YEAR);
+        if (y >= DatePick.FIRST_YEAR && y <= DatePick.LAST_YEAR) showNight(c.getTimeInMillis());
+    }
+
+    private String format(String pattern, long ms) { return new SimpleDateFormat(pattern, Locale.US).format(new Date(ms)); }
+
     private String clock(long ms) { return new SimpleDateFormat("EEE h:mm a", Locale.US).format(new Date(ms)); }
 
     private void updateStatus() {
         double h = view.viewAlt();
         String s = String.format(Locale.US, "%s %.0f°  •  %.0f° %s\n%s", Astro.compass(view.viewAz()), view.viewAz(), Math.abs(h), h < -0.5 ? "below horizon" : "up", store.place());
-        if (view.timeOffset != 0) s += "  •  " + clock(view.now());
+        if (view.timeOffset != 0) s += "\n" + format("EEE, MMM d, yyyy  h:mm a", view.now());
         if (view.motion && compassWeak) s += "\nWave the phone in a figure 8 to fix the compass";
         status.setText(s);
-        timeText.setText(view.timeOffset == 0 ? "Now — slide to travel in time" : clock(view.now()));
+        long shown = view.now();
+        java.util.Calendar night = DatePick.nightOf(shown);
+        nightStart = night.getTimeInMillis();
+        time.setProgress((int) Math.round((shown - nightStart) / 900000.0));
+        dateButton.setText(format("EEE, MMM d, yyyy", view.timeOffset == 0 ? shown : nightStart));
+        timeText.setText((view.timeOffset == 0 ? "Right now" : format("h:mm a", shown)) + "  •  Moon " + Math.round(Astro.moonLit(shown) * 100) + "% lit\nSlide to move through the night");
         if (view.selected != null) describe(view.selected);
     }
 
@@ -769,7 +825,9 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             items.add(o);
             lines.add(t == now ? "Visible now, " + upNow(o) : "From about " + clock(t));
         }
-        list("Tonight's sky", "Coming up in the next 18 hours", items, lines);
+        boolean today = view.timeOffset == 0;
+        list(today ? "Tonight's sky" : "Sky on " + format("MMM d, yyyy", DatePick.nightOf(now).getTimeInMillis()),
+                today ? "Coming up in the next 18 hours" : "In the 18 hours from " + format("h:mm a", now), items, lines);
     }
 
     private void favorites() {
