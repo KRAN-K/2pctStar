@@ -50,8 +50,7 @@ public class Alerts extends BroadcastReceiver {
             long told = s.p.getLong("told:" + key, 0), from = Math.max(now, told + REPEAT_GUARD);
             if (from == now && Visibility.visible(o, now, s.lat(), s.lon(), s.minAlt(), dirs) && nm.areNotificationsEnabled()) {
                 double[] e = o.enu(now, s.lat(), s.lon());
-                notify(c, key.hashCode(), "★ In view: " + o.name,
-                        "Look " + Astro.compass(Astro.azimuth(e)) + ", " + Math.round(Astro.altitude(e)) + "° up. Tap to be guided to it.", key);
+                notify(c, key.hashCode(), "★ " + o.name, Astro.compass(Astro.azimuth(e)) + " · " + Math.round(Astro.altitude(e)) + "° up", key);
                 s.p.edit().putLong("told:" + key, now).apply();
                 from = now + REPEAT_GUARD;
             }
@@ -82,7 +81,7 @@ public class Alerts extends BroadcastReceiver {
                     continue;
                 }
                 String when = early ? "Tomorrow" : solar ? "Today" : "Tonight";
-                post(c, "events", "Sky events", e.id.hashCode(), "✦ " + when + ": " + e.title, e.detail,
+                post(c, "events", "Sky events", e.id.hashCode(), "✦ " + e.title, when + " · " + clock(e.when), e.detail,
                         new Intent(c, MainActivity.class).putExtra("key", e.key).putExtra("night", e.when));
                 s.p.edit().putBoolean(told, true).apply();
             }
@@ -90,16 +89,18 @@ public class Alerts extends BroadcastReceiver {
         return next;
     }
 
+    private static String clock(long t) { return new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(new java.util.Date(t)); }
+
     static void notify(Context c, int id, String title, String text, String key) {
-        post(c, CHANNEL, "Favorite is in view", id, title, text, new Intent(c, MainActivity.class).putExtra("key", key));
+        post(c, CHANNEL, "Favorite is in view", id, title, text, text, new Intent(c, MainActivity.class).putExtra("key", key));
     }
 
-    private static void post(Context c, String channel, String channelName, int id, String title, String text, Intent open) {
+    private static void post(Context c, String channel, String channelName, int id, String title, String text, String more, Intent open) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_DEFAULT));
         open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         nm.notify(id, new Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_star).setContentTitle(title).setContentText(text)
-                .setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).build());
+                .setStyle(new Notification.BigTextStyle().bigText(more)).setContentIntent(pi).setAutoCancel(true).build());
     }
 }

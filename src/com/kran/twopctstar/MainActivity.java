@@ -58,7 +58,9 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private Store store;
     private Theme theme;
     private long eventAt;
-    private TextView updatePill, eventPill, moonButton;
+    private TextView updatePill, eventPill, moonButton, notch;
+    private LinearLayout drop;
+    private boolean eventSoon;
     private Updater.Release update;
     private String eventKey = "", eventText = "";
     private SkyView view;
@@ -176,43 +178,41 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         view.listener = this;
         root.addView(view);
 
+        // a small notch at the top edge; tapping it drops the details down, so the sky stays clear
         topArea = new LinearLayout(this);
         topArea.setOrientation(LinearLayout.VERTICAL);
         topArea.setGravity(Gravity.CENTER_HORIZONTAL);
-        status = Sheet.text(this, "", 14, theme.text);
+
+        drop = new LinearLayout(this);
+        drop.setOrientation(LinearLayout.VERTICAL);
+        drop.setGravity(Gravity.CENTER_HORIZONTAL);
+        drop.setBackground(hanging(18));
+        drop.setPadding(px(18), px(8), px(18), px(8));
+        status = Sheet.text(this, "", 13, theme.text);
         status.setGravity(Gravity.CENTER);
         status.setLineSpacing(px(2), 1);
-        status.setBackground(Sheet.panel(this, theme, 20, false));
-        status.setPadding(px(18), px(8), px(18), px(8));
-        topArea.addView(status, new LinearLayout.LayoutParams(-2, -2));
-
-        // deliberately small: a chip under the status box, never a popup
-        updatePill = Sheet.text(this, "", 12.5f, theme.accent);
-        updatePill.setBackground(Sheet.panel(this, theme, 14, false));
-        updatePill.setPadding(px(12), px(6), px(12), px(6));
-        updatePill.setVisibility(View.GONE);
-        updatePill.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { offerUpdate(); }
+        drop.addView(status, new LinearLayout.LayoutParams(-2, -2));
+        eventPill = dropLine(new Runnable() {
+            public void run() { comingUp(); }
         });
-        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-2, -2);
-        under.topMargin = px(6);
-        topArea.addView(updatePill, under);
-
-        // the next special thing in the sky
-        eventPill = Sheet.text(this, "", 13, theme.accent);
-        eventPill.setGravity(Gravity.CENTER);
-        eventPill.setBackground(Sheet.panel(this, theme, 14, false));
-        eventPill.setPadding(px(12), px(6), px(12), px(6));
-        eventPill.setVisibility(View.GONE);
-        eventPill.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { comingUp(); }
+        updatePill = dropLine(new Runnable() {
+            public void run() { offerUpdate(); }
         });
-        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-2, -2);
-        below.topMargin = px(6);
-        topArea.addView(eventPill, below);
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        top.topMargin = px(8);
-        root.addView(topArea, top);
+        drop.setVisibility(View.GONE);
+        topArea.addView(drop, new LinearLayout.LayoutParams(-2, -2));
+
+        notch = Sheet.text(this, "", 12, theme.text);
+        notch.setGravity(Gravity.CENTER);
+        notch.setSingleLine();
+        notch.setMinWidth(px(96));
+        notch.setBackground(hanging(14));
+        notch.setPadding(px(14), px(3), px(14), px(5));
+        notch.setContentDescription("Show details");
+        notch.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openDrop(drop.getVisibility() != View.VISIBLE); }
+        });
+        topArea.addView(notch, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(topArea, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
@@ -323,11 +323,45 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         // keep star names out from under the controls
-        final View[] covers = {status, updatePill, eventPill, card, timeBar, dock};
+        final View[] covers = {drop, notch, card, timeBar, dock};
         view.setCovers(covers);
         setContentView(root);
         showMotion();
         Sheet.redden(root, theme);
+    }
+
+    /** Panel with rounded bottom corners, so it reads as hanging from the top edge. */
+    private GradientDrawable hanging(float radius) {
+        GradientDrawable g = box((theme.panel & 0x00ffffff) | 0xd8000000, 0);
+        float r = radius * dp;
+        g.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        return g;
+    }
+
+    private TextView dropLine(final Runnable action) {
+        TextView t = Sheet.text(this, "", 13, theme.accent);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(px(8), px(8), px(8), px(4));
+        t.setVisibility(View.GONE);
+        t.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                openDrop(false);
+                action.run();
+            }
+        });
+        drop.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        return t;
+    }
+
+    private void openDrop(boolean open) {
+        if (open == (drop.getVisibility() == View.VISIBLE)) return;
+        drop.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (open) {
+            drop.setAlpha(0);
+            drop.setTranslationY(-px(12));
+            drop.animate().alpha(1).translationY(0).setDuration(160);
+        }
+        updateStatus();
     }
 
     /** The motion tab is lit while the compass is steering. */
@@ -652,6 +686,8 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                     public void run() {
                         if (!next.isEmpty()) eventPill.setText("✦ " + dayName(next.get(0).day) + ": " + next.get(0).title);
                         eventPill.setVisibility(next.isEmpty() ? View.GONE : View.VISIBLE);
+                        // only tonight or tomorrow earns a mark on the notch
+                        eventSoon = !next.isEmpty() && next.get(0).day <= DatePick.tonight().getTimeInMillis() + 86400000L;
                     }
                 });
             }
@@ -704,6 +740,14 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         if (view.timeOffset != 0) s += "\n" + format("EEE, MMM d, yyyy  h:mm a", view.now());
         if (view.motion && compassWeak) s += "\nWave the phone in a figure 8 to fix the compass";
         status.setText(s);
+        // the notch holds only the heading, plus a mark when there is something to see inside
+        String n = String.format(Locale.US, "%s %.0f°", Astro.compass(view.viewAz()), view.viewAz());
+        if (view.timeOffset != 0) n += " · " + format("MMM d", view.now());
+        if (eventSoon) n += "  ✦";
+        if (update != null) n += "  ⬆";
+        if (view.motion && compassWeak) n += "  ⚠";
+        n += drop.getVisibility() == View.VISIBLE ? "  ▴" : "  ▾";
+        if (!n.contentEquals(notch.getText())) notch.setText(n);
         long shown = view.now();
         java.util.Calendar night = DatePick.nightOf(shown);
         nightStart = night.getTimeInMillis();
@@ -750,6 +794,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
 
     @Override
     public void onTap(Sky.Obj o) {
+        openDrop(false);
         if (o == null) closeCard();
         else {
             view.selected = o;
