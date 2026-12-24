@@ -67,7 +67,9 @@ public final class SpaceView extends View {
     private final double[] center = {0, 0, 0};
     private int focus = -1; // planet the view is following
     private boolean playing;
-    private double daysPerSecond = 10;
+    private double daysPerSecond = 1;
+    private boolean live = true; // the clock follows the real one until the orbits are run
+    private final long ahead; // how far the sky's clock was set from the real one
     private long lastStep; // uptime of the previous playing frame
     private float downX, downY, lastX, lastY;
     private boolean moved;
@@ -79,6 +81,7 @@ public final class SpaceView extends View {
         super(c);
         this.info = info;
         time = ms;
+        ahead = ms - System.currentTimeMillis();
         dp = getResources().getDisplayMetrics().density;
         setBackgroundColor(0xff03040a);
         for (int b = 1; b <= 8; b++) {
@@ -145,19 +148,30 @@ public final class SpaceView extends View {
 
     boolean togglePlay() {
         playing = !playing;
+        live = false;
         lastStep = 0;
         invalidate();
         return playing;
     }
 
-    /** Slider position 0..1000 runs evenly from an hour to ten years per second. */
+    /** Back to the clock as it is this moment. */
+    void now() {
+        live = true;
+        playing = false;
+        invalidate();
+    }
+
+    /** Slider position 0..1000 runs evenly from real time to ten years per second. */
     String speed(int at) {
-        daysPerSecond = Math.pow(10, Math.log10(1 / 24.0) + at / 1000.0 * Math.log10(3652.5 * 24));
-        double d = daysPerSecond;
-        if (d < 0.97) return amount(d * 24, "hour");
-        if (d < 29) return amount(d, "day");
-        if (d < 360) return amount(d / 30.44, "month");
-        return amount(d / 365.25, "year");
+        double seconds = Math.pow(3652.5 * 86400, at / 1000.0); // sky seconds per real second
+        daysPerSecond = seconds / 86400;
+        if (seconds < 1.5) return "Real time";
+        if (seconds < 59.5) return amount(seconds, "second");
+        if (seconds < 3570) return amount(seconds / 60, "minute");
+        if (daysPerSecond < 0.97) return amount(seconds / 3600, "hour");
+        if (daysPerSecond < 29) return amount(daysPerSecond, "day");
+        if (daysPerSecond < 360) return amount(daysPerSecond / 30.44, "month");
+        return amount(daysPerSecond / 365.25, "year");
     }
 
     private static String amount(double n, String unit) {
@@ -254,6 +268,7 @@ public final class SpaceView extends View {
     /** Moves a step toward where the view is headed; true while still moving. */
     private boolean step() {
         boolean busy = false;
+        if (live) time = System.currentTimeMillis() + ahead;
         if (Math.abs(Math.log(goal / span)) > 0.002) {
             span *= Math.pow(goal / span, 0.09);
             busy = true;
@@ -298,6 +313,7 @@ public final class SpaceView extends View {
         drawMarks(c, used);
         drawScale(c);
         if (busy) postInvalidateOnAnimation();
+        else if (live) postInvalidateDelayed(1000 - System.currentTimeMillis() % 1000);
     }
 
     private void backdrop(Canvas c) {
@@ -561,8 +577,12 @@ public final class SpaceView extends View {
         text.setTextAlign(Paint.Align.CENTER);
         text.setColor(0xffaab4d0);
         String s = distance(span * 2 * getWidth() / Math.min(getWidth(), getHeight())) + " across";
-        if (span < 900) s += "  •  " + new java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.US).format(new java.util.Date(time));
         c.drawText(s, getWidth() / 2f, getHeight() - 8 * dp, text);
+        // seconds only when they can be read
+        String form = live || daysPerSecond * 86400 < 90 ? "EEE, MMM d, yyyy  h:mm:ss a" : "EEE, MMM d, yyyy  h:mm a";
+        text.setTextSize(17 * dp);
+        text.setColor(0xffffd75e);
+        c.drawText(new java.text.SimpleDateFormat(form, java.util.Locale.US).format(new java.util.Date(time)), getWidth() / 2f, getHeight() - 28 * dp, text);
     }
 
     @Override

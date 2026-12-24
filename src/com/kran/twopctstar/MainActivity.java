@@ -772,7 +772,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         rate.setGravity(Gravity.CENTER);
         final android.widget.SeekBar bar = new android.widget.SeekBar(this);
         bar.setMax(1000);
-        bar.setProgress(480);
+        bar.setProgress(580); // about a day per second
         bar.setMinimumHeight(px(36));
         bar.setProgressTintList(android.content.res.ColorStateList.valueOf(theme.accent));
         bar.setThumbTintList(android.content.res.ColorStateList.valueOf(theme.accent));
@@ -801,7 +801,16 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             }
         });
         line.addView(play[0], weighted(px(3)));
-        line.addView(button("✕ Back to my sky", true, new Runnable() {
+        line.addView(button("Now", false, new Runnable() {
+            public void run() {
+                sv.now();
+                play[0].setText("▶ Orbits");
+                speedRow.setVisibility(View.GONE);
+                between.bottomMargin = px(178);
+                sv.setLayoutParams(between);
+            }
+        }), weighted(px(3)));
+        line.addView(button("✕ Back", true, new Runnable() {
             public void run() { d.dismiss(); }
         }), weighted(px(3)));
         bottom.addView(line);
