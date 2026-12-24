@@ -58,7 +58,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private Store store;
     private Theme theme;
     private long eventAt;
-    private TextView updatePill, eventPill, moonButton, notch;
+    private TextView updatePill, eventPill, moonButton, spaceButton, notch;
     private LinearLayout drop;
     private boolean eventSoon;
     private Updater.Release update;
@@ -242,6 +242,12 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, -2);
         wide.setMargins(px(3), px(6), px(3), 0);
         card.addView(moonButton, wide);
+        spaceButton = button("See it from space", false, new Runnable() {
+            public void run() { space(spaceBody(view.selected)); }
+        });
+        LinearLayout.LayoutParams wide2 = new LinearLayout.LayoutParams(-1, -2);
+        wide2.setMargins(px(3), px(6), px(3), 0);
+        card.addView(spaceButton, wide2);
         card.setVisibility(View.GONE);
         bottom.addView(card);
 
@@ -703,6 +709,70 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         s.button("Close", false, null).show();
     }
 
+    /** The space view numbers the Sun 0, planets outward from 1, and the Moon 9. */
+    private static int spaceBody(Sky.Obj o) {
+        if (o == null || o.body < 0) return -1;
+        return o.body == 0 ? 0 : o.body == 1 ? 9 : o.body == 2 ? 1 : o.body == 3 ? 2 : o.body;
+    }
+
+    private void space(int body) {
+        final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        FrameLayout f = new FrameLayout(this);
+        f.setBackgroundColor(0xff03040a);
+        f.setFitsSystemWindows(true);
+        final TextView title = Sheet.text(this, "", 20, theme.accent), about = Sheet.text(this, "", 13, theme.text);
+        final SpaceView sv = new SpaceView(this, view.now(), new SpaceView.Info() {
+            public void show(String name, String text) {
+                title.setText(name);
+                about.setText(text);
+            }
+        });
+        f.addView(sv);
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.VERTICAL);
+        top.setPadding(px(16), px(10), px(16), 0);
+        top.addView(title);
+        top.addView(about);
+        f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setPadding(px(8), 0, px(8), px(30));
+        for (int row = 0; row < 2; row++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setPadding(0, px(6), 0, 0);
+            for (int i = row * 3; i < row * 3 + 3; i++) {
+                final int level = i;
+                line.addView(button(SpaceView.LEVELS[i], false, new Runnable() {
+                    public void run() { sv.level(level); }
+                }), weighted(px(3)));
+            }
+            bottom.addView(line);
+        }
+        LinearLayout line = new LinearLayout(this);
+        line.setPadding(0, px(6), 0, 0);
+        final TextView[] play = {null};
+        play[0] = button("▶ Orbits", false, new Runnable() {
+            public void run() { play[0].setText(sv.togglePlay() ? "❚❚ Pause" : "▶ Orbits"); }
+        });
+        line.addView(play[0], weighted(px(3)));
+        line.addView(button("✕ Back to my sky", true, new Runnable() {
+            public void run() { d.dismiss(); }
+        }), weighted(px(3)));
+        bottom.addView(line);
+        f.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        // keep the picture clear of the buttons so the scale line can be read
+        FrameLayout.LayoutParams between = new FrameLayout.LayoutParams(-1, -1);
+        between.bottomMargin = px(178);
+        sv.setLayoutParams(between);
+        Sheet.redden(f, theme);
+        d.setContentView(f);
+        if (body < 0) sv.level(1);
+        else sv.fly(body);
+        d.show();
+    }
+
     private void exploreMoon() {
         final TextView about = Sheet.text(this, "Pinch to zoom, drag to move, tap a name to learn about it.", 14, theme.text);
         about.setPadding(px(8), 0, px(8), px(8));
@@ -769,6 +839,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         cardText.setText(s);
         favButton.setText(store.isFavorite(o.key) ? "★ Favorited" : "☆ Favorite");
         moonButton.setVisibility(o.body == 1 ? View.VISIBLE : View.GONE);
+        spaceButton.setVisibility(o.body >= 0 ? View.VISIBLE : View.GONE);
     }
 
     private static String phase(long ms) {
@@ -998,6 +1069,10 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                 })
                 .row(R.drawable.i_cloud, "Sky conditions", SKIES[store.p.getInt("skyQuality", 0)], new Runnable() {
                     public void run() { chooseSky(); }
+                })
+                .section("Explore")
+                .row(R.drawable.i_find, "Fly through space", "Planets, the Milky Way and beyond", new Runnable() {
+                    public void run() { space(-1); }
                 })
                 .section("Sky events")
                 .row(R.drawable.i_date, "Coming up", "Meteors, eclipses, planets and more", new Runnable() {

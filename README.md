@@ -12,6 +12,7 @@ A live star and constellation map for Android 8 and newer. Turn the phone and th
 - Six themes, including red night vision
 - Sky events worked out on the phone: meteor showers, eclipses, supermoons, planet meetings and parades, with notifications
 - A Moon map with seas, craters, mountains and Apollo landing sites
+- Fly through space: planet close-ups, the solar system, nearby stars, the Milky Way and other galaxies
 
 Notifications cannot account for clouds, and may arrive some minutes late because the app does not use exact alarms.
 

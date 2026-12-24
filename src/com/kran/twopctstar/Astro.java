@@ -128,6 +128,16 @@ public final class Astro {
     /** Geocentric ecliptic position of the Moon, in Earth radii. */
     public static double[] moonAt(long ms) { return moonEcl(jd(ms) - 2451543.5); }
 
+    /** Where a planet is around the Sun, in astronomical units: 1 Mercury, 2 Venus, 3 Earth, on to 8 Neptune. */
+    public static double[] helio(int n, long ms) {
+        double d = jd(ms) - 2451543.5;
+        if (n == 3) {
+            double[] s = sunEcl(d);
+            return new double[]{-s[0], -s[1], -s[2]};
+        }
+        return planetEcl(n < 3 ? n + 1 : n, d); // BODIES counts the Sun and Moon first and has no Earth
+    }
+
     /** Lit fraction of the Moon, 0..1. */
     public static double moonLit(long ms) {
         double d = jd(ms) - 2451543.5;
