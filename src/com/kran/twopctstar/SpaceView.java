@@ -58,8 +58,15 @@ public final class SpaceView extends View {
     private final int[] galaxyColor = new int[9000];
     private final List<Mark> marks = new ArrayList<>();
     private final double[] galacticCenter;
-    private final Bitmap[] globe = new Bitmap[10];
-    private final double[] globeKey = new double[10];
+    private final Globe globes;
+    private final Bitmap[] pictures = new Bitmap[10];
+    private final String[] pictureKey = new String[10];
+    private final double[] turned = new double[10];
+    private final double[] starAt;
+    private final int[] starColor, starBright;
+    private final float[] starSize;
+    private int starCount;
+    private boolean touching;
 
     private long time;
     private double span = SPAN[1], goal = SPAN[1];
@@ -91,7 +98,21 @@ public final class SpaceView extends View {
         }
         galacticCenter = scaled(fromSky(266.4, -28.94), 26000 * LY);
         buildGalaxy();
-        buildMarks(Sky.get(c));
+        Sky sky = Sky.get(c);
+        buildMarks(sky);
+        globes = new Globe(c);
+        starAt = new double[sky.stars.size() * 3];
+        starColor = new int[sky.stars.size()];
+        starBright = new int[sky.stars.size()];
+        starSize = new float[sky.stars.size()];
+        for (Sky.Obj o : sky.stars) {
+            if (o.mag > 5.2 || o.eq == null) continue;
+            System.arraycopy(tip(o.eq), 0, starAt, starCount * 3, 3);
+            starColor[starCount] = o.bv < 0.1 ? 0xffc4d6ff : o.bv < 0.6 ? 0xfff4f6ff : o.bv < 1.2 ? 0xffffe9c4 : 0xffffc69a;
+            starBright[starCount] = (int) Math.max(70, Math.min(255, 255 - (o.mag - 0.5) * 40));
+            starSize[starCount] = (float) Math.max(0.5, 1.9 - o.mag * 0.27);
+            starCount++;
+        }
         pinch = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
             public boolean onScale(ScaleGestureDetector d) {
@@ -129,6 +150,8 @@ public final class SpaceView extends View {
     void level(int i) {
         focus = -1;
         goal = SPAN[i];
+        tilt = 1.0;
+        yaw = 0.4;
         info.show(LEVELS[i], new String[]{
                 "Mercury, Venus, Earth and Mars where they are on this date. Tap one to fly to it.",
                 "The Sun and all eight planets. Tap any of them.",
@@ -141,7 +164,8 @@ public final class SpaceView extends View {
 
     void fly(int b) {
         focus = b;
-        goal = RADIUS_KM[b] * KM * (b == 6 ? 7 : 3.2);
+        goal = RADIUS_KM[b] * KM * (b == 6 ? 3.0 : 1.9);
+        faceDaylight(b);
         info.show(NAMES[b], ABOUT[b]);
         invalidate();
     }
@@ -316,20 +340,6 @@ public final class SpaceView extends View {
         else if (live) postInvalidateDelayed(1000 - System.currentTimeMillis() % 1000);
     }
 
-    private void backdrop(Canvas c) {
-        double a = fade(MIN, 3000);
-        if (a <= 0) return;
-        java.util.Random r = new java.util.Random(3);
-        paint.setColor(0xffffffff);
-        for (int i = 0; i < 220; i++) {
-            float x = (float) ((r.nextFloat() * getWidth() * 3 + yaw * 90 * dp) % getWidth());
-            float y = (float) ((r.nextFloat() * getHeight() * 3 + tilt * 60 * dp) % getHeight());
-            paint.setAlpha((int) (a * (40 + r.nextInt(150))));
-            c.drawCircle(x, y, (0.4f + r.nextFloat() * 0.7f) * dp, paint);
-        }
-        paint.setAlpha(255);
-    }
-
     private void cloud(Canvas c, float x, float y, float radius, int color) {
         if (radius < 1) return;
         paint.setShader(new RadialGradient(x, y, radius, new int[]{color, color & 0x00ffffff}, null, Shader.TileMode.CLAMP));
@@ -415,6 +425,7 @@ public final class SpaceView extends View {
         }
         paint.setStyle(Paint.Style.FILL);
         paint.setAlpha(255);
+        belts(c, a);
         // farthest first, so nearer worlds pass in front
         List<Integer> order = new ArrayList<>();
         final double[] depth = new double[10];
@@ -428,27 +439,21 @@ public final class SpaceView extends View {
             public int compare(Integer x, Integer y) { return Double.compare(depth[x], depth[y]); }
         });
         for (int b : order) {
-            float[] p = screen(where(b));
+            double[] at = where(b);
+            float[] p = screen(at);
             float real = (float) Math.min(1e5, k * RADIUS_KM[b] * KM);
-            float dot = (b == 0 ? 9 : b >= 5 && b <= 6 ? 6 : b == 9 ? 3 : 4) * dp;
+            float dot = (b == 0 ? 10 : b == 5 ? 8 : b == 6 ? 7 : b == 9 ? 3 : 5) * dp;
             float size = Math.max(real, dot);
             if (!onScreen(p[0], p[1], size * 3)) continue;
-            if (b == 0) {
-                cloud(c, p[0], p[1], size * 3, 0x88ffcc55);
-                paint.setColor(COLOR[0]);
-                c.drawCircle(p[0], p[1], size, paint);
-            } else if (real > 9 * dp) {
-                if (b == 6) rings(c, p, real, false);
-                c.drawBitmap(globe(b), null, new RectF(p[0] - real, p[1] - real, p[0] + real, p[1] + real), image);
-                if (b == 6) rings(c, p, real, true);
-            } else {
-                paint.setColor(COLOR[b]);
-                paint.setAlpha((int) (a * 255));
-                c.drawCircle(p[0], p[1], size, paint);
-                if (b == 6) rings(c, p, size, true);
-                paint.setAlpha(255);
-            }
+            // from far off, the inner planets would only be specks on top of the Sun
+            float[] mid = screen(where(0));
+            if (b > 0 && b < 9 && span > 3 && Math.hypot(p[0] - mid[0], p[1] - mid[1]) < 13 * dp) continue;
+            if (b == 0) cloud(c, p[0], p[1], size * 3, 0x99ffbb44);
+            float half = (float) (size * Globe.extent(b));
+            image.setAlpha(b == 0 || real > 9 * dp ? 255 : (int) (a * 255));
+            c.drawBitmap(picture(b, size, at), null, new RectF(p[0] - half, p[1] - half, p[0] + half, p[1] + half), image);
         }
+        image.setAlpha(255);
         // names go on after all the discs, and the one being visited first
         for (int b : new int[]{focus < 0 ? 0 : focus, 0, 3, 5, 6, 4, 2, 1, 7, 8, 9}) {
             if (b == 9 && span > 0.03) continue;
@@ -461,85 +466,74 @@ public final class SpaceView extends View {
         }
     }
 
-    private void rings(Canvas c, float[] p, float r, boolean front) {
-        paint.setStyle(Paint.Style.STROKE);
-        float flat = (float) Math.max(0.12, Math.abs(Math.cos(tilt + 0.47)));
-        float[] at = {1.45f, 1.7f, 2.05f, 2.25f}, wide = {0.18f, 0.28f, 0.2f, 0.07f};
-        int[] color = {0x99b8a27a, 0xeee8d6ab, 0xccc9b48a, 0x88a89878};
-        for (int i = 0; i < at.length; i++) {
-            paint.setStrokeWidth(Math.max(dp * 0.7f, wide[i] * r));
-            paint.setColor(color[i]);
-            c.drawArc(new RectF(p[0] - r * at[i], p[1] - r * at[i] * flat, p[0] + r * at[i], p[1] + r * at[i] * flat), front ? 0 : 180, 180, false, paint);
+    /** A picture of the body at this size on screen, redrawn only when what it shows has changed. */
+    private Bitmap picture(int b, float radius, double[] at) {
+        boolean busy = touching || playing || Math.abs(Math.log(goal / span)) > 0.05;
+        int want = (int) (2 * Globe.extent(b) * radius);
+        int size = Math.max(32, Math.min(busy ? 260 : 620, (want + 15) / 16 * 16));
+        // far too fast to follow, so stop the spin instead of flickering
+        if (!playing || daysPerSecond <= 1.5) turned[b] = Globe.spin(b, time);
+        double[] from = b == 9 ? where(3) : at;
+        double n = Math.sqrt(from[0] * from[0] + from[1] * from[1] + from[2] * from[2]);
+        double[] sun = b == 0 ? new double[]{1, 0, 0} : new double[]{-from[0] / n, -from[1] / n, -from[2] / n};
+        // a planet only a few pixels wide is lit mostly from the front, or its night side would hide it
+        if (b != 0 && radius < 10 * dp) {
+            double[] mixed = {sun[0] * 0.5 - sy1 * st, sun[1] * 0.5 - cy1 * st, ct};
+            double m = Math.sqrt(mixed[0] * mixed[0] + mixed[1] * mixed[1] + mixed[2] * mixed[2]);
+            sun = new double[]{mixed[0] / m, mixed[1] / m, mixed[2] / m};
         }
-        paint.setStyle(Paint.Style.FILL);
+        String key = size + " " + (radius < 10 * dp) + " " + Math.round(yaw * 100) + " " + Math.round(tilt * 100) + " " + (size < 80 ? 0 : Math.round(turned[b])) + " " + Math.round(Math.atan2(sun[1], sun[0]) * 40);
+        if (!key.equals(pictureKey[b])) {
+            pictures[b] = globes.draw(b, size, turned[b], sun, new double[]{cy1, -sy1, 0}, new double[]{sy1 * ct, cy1 * ct, st}, new double[]{-sy1 * st, -cy1 * st, ct});
+            pictureKey[b] = key;
+        }
+        return pictures[b];
     }
 
-    /** A globe drawn from simple surface patterns, lit from where the Sun really is. */
-    private Bitmap globe(int b) {
-        double[] p = where(b);
-        double[] sun = b == 9 ? where(3) : p;
-        double key = Math.round(yaw * 40) * 1e6 + Math.round(tilt * 40) * 1e3 + Math.round(Math.atan2(sun[1], sun[0]) * 20);
-        if (globe[b] != null && globeKey[b] == key) return globe[b];
-        double lx = -sun[0], ly = -sun[1], lz = -sun[2], n = Math.sqrt(lx * lx + ly * ly + lz * lz);
-        lx /= n;
-        ly /= n;
-        lz /= n;
-        // the same turn the camera makes
-        double ex = lx * Math.cos(yaw) - ly * Math.sin(yaw), along = lx * Math.sin(yaw) + ly * Math.cos(yaw);
-        double up = along * Math.cos(tilt) + lz * Math.sin(tilt), toward = lz * Math.cos(tilt) - along * Math.sin(tilt);
-        int size = 300;
-        int[] px = new int[size * size];
-        for (int row = 0; row < size; row++) {
-            double y = 1 - 2.0 * (row + 0.5) / size;
-            for (int col = 0; col < size; col++) {
-                double x = 2.0 * (col + 0.5) / size - 1, q = x * x + y * y;
-                if (q > 1) continue;
-                double z = Math.sqrt(1 - q);
-                // back to a point fixed on the planet, so dragging turns it
-                double north = y * Math.sin(tilt) + z * Math.cos(tilt), back = y * Math.cos(tilt) - z * Math.sin(tilt);
-                double wx = x * Math.cos(yaw) + back * Math.sin(yaw), wy = -x * Math.sin(yaw) + back * Math.cos(yaw);
-                int color = surface(b, Math.asin(Math.max(-1, Math.min(1, north))), Math.atan2(wy, wx), wx, wy, north);
-                double lit = 0.12 + 0.88 * Math.max(0, x * ex + y * up + z * toward);
-                lit *= 0.75 + 0.25 * z;
-                int alpha = (int) (255 * Math.min(1, (1 - Math.sqrt(q)) * size / 2));
-                px[row * size + col] = alpha << 24 | (int) (((color >> 16) & 255) * lit) << 16 | (int) (((color >> 8) & 255) * lit) << 8 | (int) ((color & 255) * lit);
-            }
-        }
-        globeKey[b] = key;
-        return globe[b] = Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888);
+    /** Swings the camera so the body shows mostly its day side. */
+    private void faceDaylight(int b) {
+        if (b == 0) return;
+        double[] from = where(b == 9 ? 3 : b);
+        double toSun = Math.atan2(-from[1], -from[0]) + 0.6;
+        yaw = Math.atan2(-Math.cos(toSun), -Math.sin(toSun));
+        tilt = b == 6 ? 1.22 : 1.4;
     }
 
-    private static double noise(double x, double y, double z) {
-        return (Math.sin(3.1 * x + 1.7 * Math.sin(2.3 * y)) + Math.sin(4.3 * y + 2.1 * Math.sin(3.7 * z)) + Math.sin(5.9 * z + 1.3 * Math.sin(4.9 * x))) / 3;
+    /** The real bright stars, behind everything nearer than them. */
+    private void backdrop(Canvas c) {
+        double a = fade(MIN, 3000);
+        if (a <= 0) return;
+        float far = (float) Math.hypot(getWidth(), getHeight()) * 0.62f;
+        for (int i = 0; i < starCount; i++) {
+            double x = starAt[i * 3], y = starAt[i * 3 + 1], z = starAt[i * 3 + 2];
+            if (-x * sy1 * st - y * cy1 * st + z * ct > 0) continue; // behind the viewer
+            float px = getWidth() / 2f + far * (float) (x * cy1 - y * sy1), py = getHeight() / 2f - far * (float) (x * sy1 * ct + y * cy1 * ct + z * st);
+            if (!onScreen(px, py, 0)) continue;
+            paint.setColor(starColor[i]);
+            paint.setAlpha((int) (a * starBright[i]));
+            c.drawCircle(px, py, starSize[i] * dp, paint);
+        }
+        paint.setAlpha(255);
     }
 
-    private static int blend(int a, int b, double k) { return Sheet.mix(a, b, (float) Math.max(0, Math.min(1, k))); }
-
-    private static int surface(int b, double lat, double lon, double x, double y, double z) {
-        double rough = noise(x * 2, y * 2, z * 2) * 0.6 + noise(x * 5, y * 5, z * 5) * 0.4;
-        double deg = lat * Astro.R2D;
-        switch (b) {
-            case 2: return blend(0xffd9bd84, 0xfff6e8c4, 0.5 + rough * 0.5 + 0.15 * Math.sin(lat * 7));
-            case 3: {
-                int ground = rough > 0.18 ? blend(0xff3f7a44, 0xffa98c5c, (rough - 0.18) * 2 + (Math.abs(deg) < 30 ? 0.3 : 0)) : blend(0xff0d3a78, 0xff1f63ab, 0.5 + rough);
-                if (Math.abs(deg) > 70 - rough * 8) ground = 0xffeef4f8;
-                return blend(ground, 0xffffffff, (noise(x * 3 + 5, y * 3, z * 6) - 0.3) * 1.1);
-            }
-            case 4: {
-                if (Math.abs(deg) > 76 - rough * 6) return 0xfff2eee8;
-                return blend(0xffc4643a, 0xff7a3d2a, (noise(x * 1.5 + 2, y * 1.5, z * 2) - 0.1) * 2 + rough * 0.3);
-            }
-            case 5: {
-                double band = Math.sin(lat * 17 + rough * 1.1) * 0.5 + 0.5;
-                int color = blend(0xffa8754f, 0xfff0dfc4, band);
-                double dl = Math.atan2(Math.sin(lon - 0.6), Math.cos(lon - 0.6)), spot = Math.hypot(dl / 0.24, (deg + 22) / 8);
-                return spot < 1 ? blend(0xffc0502f, color, spot * spot) : color;
-            }
-            case 6: return blend(0xffc4a76c, 0xfff2e2b4, 0.5 + 0.5 * Math.sin(lat * 13 + rough * 0.6));
-            case 7: return blend(0xff8fd6dc, 0xffb4e8ea, 0.5 + 0.3 * Math.sin(lat * 6));
-            case 8: return blend(0xff3552c8, 0xff6d8cf0, 0.45 + 0.35 * Math.sin(lat * 8) + rough * 0.25);
-            default: return blend(0xff6f6b66, 0xffbdb8b0, 0.5 + rough * 0.7 + noise(x * 11, y * 11, z * 11) * 0.3);
+    /** Rocks between Mars and Jupiter, and icy bodies beyond Neptune, each going round at its own pace. */
+    private void belts(Canvas c, double alpha) {
+        if (alpha <= 0 || span < 0.6 || span > 300) return;
+        double years = time / 86400000.0 / 365.25;
+        paint.setStrokeWidth(dp);
+        java.util.Random r = new java.util.Random(11);
+        for (int i = 0; i < 1500; i++) {
+            boolean icy = i >= 900;
+            if (!icy && span > 12) i = 899; // at this distance the inner belt is only a smudge on the Sun
+            if (!icy && span > 12) continue;
+            double d = icy ? 33 + r.nextDouble() * 15 : 2.15 + r.nextDouble() * 1.1;
+            double at = r.nextDouble() * Math.PI * 2 + Math.PI * 2 * (years / (d * Math.sqrt(d)) % 1);
+            double x = d * Math.cos(at), y = d * Math.sin(at), z = r.nextGaussian() * d * 0.03;
+            paint.setColor(icy ? 0xff8fa8c8 : 0xffa8998a);
+            paint.setAlpha((int) (alpha * (icy ? 70 : 120)));
+            c.drawPoint(sx(x, y), sy(x, y, z), paint);
         }
+        paint.setAlpha(255);
     }
 
     private void drawMarks(Canvas c, List<RectF> used) {
@@ -589,6 +583,11 @@ public final class SpaceView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         pinch.onTouchEvent(e);
         float x = e.getX(), y = e.getY();
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) touching = true;
+        if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            touching = false;
+            invalidate(); // redraw sharp
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x;

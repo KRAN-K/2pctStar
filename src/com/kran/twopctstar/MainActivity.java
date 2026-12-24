@@ -1290,7 +1290,9 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private void about() {
         new Sheet(this, theme, "2% Star " + versionName(), null)
                 .message("Point your phone at the sky.\nDrag to look around, pinch to zoom, tap anything for details.\n\n"
-                        + "Star, constellation and Messier data from d3-celestial, © 2015 Olaf Frohn, BSD license.")
+                        + "Star, constellation and Messier data from d3-celestial, © 2015 Olaf Frohn, BSD license.\n\n"
+                        + "Planet maps: NASA, JPL, USGS and Space Science Institute (public domain). Sun, Mercury, Saturn and Neptune maps by "
+                        + "Solar System Scope (with Shady Tex and NestaEric) and Uranus by NestaEric, CC BY 4.0, resized.")
                 .button("Close", true, null).show();
     }
 
