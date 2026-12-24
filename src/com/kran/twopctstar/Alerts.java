@@ -11,17 +11,20 @@ import android.content.Intent;
 
 /** Notifies about sky events and when a favorite comes into view, then sets the alarm for the next check. */
 public class Alerts extends BroadcastReceiver {
+    static final String NIGHTLY = "com.kran.twopctstar.NIGHTLY";
     private static final String CHANNEL = "favorites";
     private static final long REPEAT_GUARD = 14 * 3600000L; // once per night per favorite
 
     @Override
     public void onReceive(final Context c, Intent i) {
         final PendingResult done = goAsync();
+        final boolean night = NIGHTLY.equals(i.getAction());
         new Thread() {
             @Override
             public void run() {
                 try {
                     AutoUpdate.schedule(c.getApplicationContext());
+                    if (night) AutoUpdate.soon(c.getApplicationContext());
                     check(c.getApplicationContext());
                 } finally {
                     done.finish();

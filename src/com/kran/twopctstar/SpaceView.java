@@ -67,6 +67,8 @@ public final class SpaceView extends View {
     private final double[] center = {0, 0, 0};
     private int focus = -1; // planet the view is following
     private boolean playing;
+    private double daysPerSecond = 10;
+    private long lastStep; // uptime of the previous playing frame
     private float downX, downY, lastX, lastY;
     private boolean moved;
 
@@ -143,8 +145,24 @@ public final class SpaceView extends View {
 
     boolean togglePlay() {
         playing = !playing;
+        lastStep = 0;
         invalidate();
         return playing;
+    }
+
+    /** Slider position 0..1000 runs evenly from an hour to ten years per second. */
+    String speed(int at) {
+        daysPerSecond = Math.pow(10, Math.log10(1 / 24.0) + at / 1000.0 * Math.log10(3652.5 * 24));
+        double d = daysPerSecond;
+        if (d < 0.97) return amount(d * 24, "hour");
+        if (d < 29) return amount(d, "day");
+        if (d < 360) return amount(d / 30.44, "month");
+        return amount(d / 365.25, "year");
+    }
+
+    private static String amount(double n, String unit) {
+        long v = Math.max(1, Math.round(n));
+        return v + " " + unit + (v == 1 ? "" : "s") + " per second";
     }
 
     private void mark(String name, String about, double ra, double dec, double ly, double from, double to, int color) {
@@ -241,8 +259,9 @@ public final class SpaceView extends View {
             busy = true;
         }
         if (playing) {
-            // faster the farther out, so there is always something to watch
-            time += (long) (86400000L * Math.max(0.01, Math.min(20, span * 3)));
+            long now = android.os.SystemClock.uptimeMillis();
+            if (lastStep != 0) time += (long) (86400000L * daysPerSecond * Math.min(100, now - lastStep) / 1000.0);
+            lastStep = now;
             busy = true;
         }
         double[] want = new double[3];
@@ -441,10 +460,10 @@ public final class SpaceView extends View {
 
     /** A globe drawn from simple surface patterns, lit from where the Sun really is. */
     private Bitmap globe(int b) {
-        double key = Math.round(yaw * 40) * 1000 + Math.round(tilt * 40);
-        if (globe[b] != null && globeKey[b] == key) return globe[b];
         double[] p = where(b);
         double[] sun = b == 9 ? where(3) : p;
+        double key = Math.round(yaw * 40) * 1e6 + Math.round(tilt * 40) * 1e3 + Math.round(Math.atan2(sun[1], sun[0]) * 20);
+        if (globe[b] != null && globeKey[b] == key) return globe[b];
         double lx = -sun[0], ly = -sun[1], lz = -sun[2], n = Math.sqrt(lx * lx + ly * ly + lz * lz);
         lx /= n;
         ly /= n;

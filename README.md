@@ -17,7 +17,7 @@ A live star and constellation map for Android 8 and newer. Turn the phone and th
 Notifications cannot account for clouds, and may arrive some minutes late because the app does not use exact alarms.
 
 ## Updates
-The app checks `update.json` on `main` about twice a day. When `versionCode` is higher than its own, it downloads `release/2pctStar.apk` and installs it while the app is not on screen. This needs "Allow from this source" once, and Android 12 or newer to install without a prompt.
+The app checks `update.json` on `main` when opened, about twice a day in the background, and every night around 3 AM. When `versionCode` is higher than its own, it downloads `release/2pctStar.apk` and installs it while the app is not on screen. A small "Update" tag shows on the sky until then. This needs "Allow from this source" once, and Android 12 or newer to install without a prompt.
 To release: raise `versionCode` and `versionName` in `AndroidManifest.xml`, run `./publish.sh "what changed"`, then commit and push.
 While this repository is private, the app needs a fine-grained GitHub token with read-only Contents access to this repository only (More > GitHub key for updates).
 

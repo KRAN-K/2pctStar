@@ -1,5 +1,6 @@
 package com.kran.twopctstar;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -30,14 +31,23 @@ public class AutoUpdate extends JobService {
     private static final long MAX_APK = 30_000_000;
 
     static void schedule(Context c) {
+        nightly(c);
         JobScheduler js = c.getSystemService(JobScheduler.class);
-        if (!new Store(c).on("autoUpdate")) {
-            js.cancel(DAILY);
-            js.cancel(SOON);
-            return;
-        }
         if (js.getPendingJob(DAILY) != null) return; // rescheduling would restart the wait
         js.schedule(job(c, DAILY).setPeriodic(12 * 3600000L).setPersisted(true).build());
+    }
+
+    /** An alarm for about 3 AM, which wakes even a sleeping phone to check and install. */
+    private static void nightly(Context c) {
+        java.util.Calendar next = java.util.Calendar.getInstance();
+        next.set(java.util.Calendar.HOUR_OF_DAY, 3);
+        next.set(java.util.Calendar.MINUTE, 0);
+        next.set(java.util.Calendar.SECOND, 0);
+        next.set(java.util.Calendar.MILLISECOND, 0);
+        if (next.getTimeInMillis() <= System.currentTimeMillis()) next.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 1, new Intent(c, Alerts.class).setAction(Alerts.NIGHTLY),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        c.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.getTimeInMillis(), pi);
     }
 
     /** Used when the app is closed while a newer version is known. */
@@ -78,11 +88,11 @@ public class AutoUpdate extends JobService {
     /** Never interrupts: does nothing while the app is on screen. */
     static void background(Context c) {
         Store s = new Store(c);
-        if (!s.on("autoUpdate") || MainActivity.visible) return;
+        if (MainActivity.visible) return;
         String token = s.p.getString("token", "");
         try {
             Updater.Release r = Updater.fetch(token);
-            if (r.code <= installed(c) || r.code == s.p.getInt("skipped", 0)) return;
+            if (r.code <= installed(c)) return;
             s.p.edit().putInt("newCode", r.code).putString("newName", r.name).putString("newNotes", r.notes).apply();
             if (c.getPackageManager().canRequestPackageInstalls()) install(c, token);
             else notice(c, "Version " + r.name + " is available", "Open the app to allow automatic updates.",

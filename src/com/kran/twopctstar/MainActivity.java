@@ -58,7 +58,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
     private Store store;
     private Theme theme;
     private long eventAt;
-    private TextView updatePill, eventPill, moonButton, spaceButton, notch;
+    private TextView updatePill, eventPill, moonButton, spaceButton, notch, updateChip;
     private LinearLayout drop;
     private boolean eventSoon;
     private Updater.Release update;
@@ -212,6 +212,19 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             public void onClick(View v) { openDrop(drop.getVisibility() != View.VISIBLE); }
         });
         topArea.addView(notch, new LinearLayout.LayoutParams(-2, -2));
+        // a small reminder under the notch while a newer version is waiting
+        updateChip = Sheet.text(this, "", 12, theme.accent);
+        updateChip.setGravity(Gravity.CENTER);
+        updateChip.setSingleLine();
+        updateChip.setBackground(box(theme.button, 14));
+        updateChip.setPadding(px(12), px(5), px(12), px(5));
+        updateChip.setVisibility(View.GONE);
+        updateChip.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { offerUpdate(); }
+        });
+        LinearLayout.LayoutParams chip = new LinearLayout.LayoutParams(-2, -2);
+        chip.topMargin = px(6);
+        topArea.addView(updateChip, chip);
         root.addView(topArea, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
         LinearLayout bottom = new LinearLayout(this);
@@ -329,7 +342,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         // keep star names out from under the controls
-        final View[] covers = {drop, notch, card, timeBar, dock};
+        final View[] covers = {drop, notch, updateChip, card, timeBar, dock};
         view.setCovers(covers);
         setContentView(root);
         showMotion();
@@ -368,6 +381,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             drop.animate().alpha(1).translationY(0).setDuration(160);
         }
         updateStatus();
+        showChip();
     }
 
     /** The motion tab is lit while the compass is steering. */
@@ -446,7 +460,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         super.onStop();
         visible = false;
         // install a waiting update now that nobody is looking
-        if (!isChangingConfigurations() && store.on("autoUpdate") && store.p.getInt("newCode", 0) > versionCode()) AutoUpdate.soon(this);
+        if (!isChangingConfigurations() && store.p.getInt("newCode", 0) > versionCode()) AutoUpdate.soon(this);
     }
 
     @Override
@@ -486,11 +500,11 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         }
     }
 
-    /** At most once a day, and silent unless there is something newer. */
+    /** At most once an hour, and silent unless there is something newer. */
     private void autoCheck() {
         showPill();
         long now = System.currentTimeMillis();
-        if (!store.on("autoUpdate") || now - store.p.getLong("checked", 0) < 86400000L) return;
+        if (now - store.p.getLong("checked", 0) < 3600000L) return;
         checkForUpdate(false);
     }
 
@@ -531,7 +545,6 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         }
         store.p.edit().putLong("checked", System.currentTimeMillis())
                 .putInt("newCode", r.code).putString("newName", r.name).putString("newNotes", r.notes).apply();
-        if (asked) store.p.edit().remove("skipped").apply();
         showPill();
         if (!asked) return;
         if (r.code > versionCode()) offerUpdate();
@@ -540,23 +553,25 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
 
     private void showPill() {
         int code = store.p.getInt("newCode", 0);
-        boolean show = code > versionCode() && code != store.p.getInt("skipped", 0);
+        boolean show = code > versionCode();
         update = show ? new Updater.Release(code, store.p.getString("newName", ""), store.p.getString("newNotes", "")) : null;
-        if (show) updatePill.setText("⬆ Update " + update.name);
+        if (show) {
+            updatePill.setText("⬆ Update " + update.name);
+            updateChip.setText("⬆ Update " + update.name);
+        }
         updatePill.setVisibility(show ? View.VISIBLE : View.GONE);
+        showChip();
+    }
+
+    /** The drop-down has its own update line, so the chip steps aside while it is open. */
+    private void showChip() {
+        updateChip.setVisibility(update != null && drop.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
     }
 
     private void offerUpdate() {
         if (update == null) return;
-        final int code = update.code;
         new Sheet(this, theme, "Version " + update.name + " is ready", "You have " + versionName())
-                .message((update.notes.isEmpty() ? "" : update.notes + "\n\n") + "The app closes while it installs. Open it again afterwards.")
-                .button("Skip this one", false, new Runnable() {
-                    public void run() {
-                        store.p.edit().putInt("skipped", code).apply();
-                        showPill();
-                    }
-                })
+                .message((update.notes.isEmpty() ? "" : update.notes + "\n\n") + "It installs by itself overnight, or tap Install now. The app closes while it installs.")
                 .button("Later", false, null)
                 .button("Install", true, new Runnable() {
                     public void run() { installNow(); }
@@ -603,7 +618,7 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
 
     /** Asked once; after that it lives under More. */
     private void welcomeUpdates() {
-        if (!store.on("autoUpdate") || store.p.getBoolean("askedInstall", false) || getPackageManager().canRequestPackageInstalls()) return;
+        if (store.p.getBoolean("askedInstall", false) || getPackageManager().canRequestPackageInstalls()) return;
         store.set("askedInstall", true);
         allowInstalls();
     }
@@ -749,11 +764,41 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
             }
             bottom.addView(line);
         }
+        // speed control, shown while the planets are moving
+        final LinearLayout speedRow = new LinearLayout(this);
+        speedRow.setOrientation(LinearLayout.VERTICAL);
+        speedRow.setPadding(0, px(6), 0, 0);
+        final TextView rate = Sheet.text(this, "", 13, theme.text);
+        rate.setGravity(Gravity.CENTER);
+        final android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(1000);
+        bar.setProgress(480);
+        bar.setMinimumHeight(px(36));
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(theme.accent));
+        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(theme.accent));
+        rate.setText(sv.speed(bar.getProgress()));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar s, int at, boolean user) { rate.setText(sv.speed(at)); }
+            public void onStartTrackingTouch(android.widget.SeekBar s) { }
+            public void onStopTrackingTouch(android.widget.SeekBar s) { }
+        });
+        speedRow.addView(rate);
+        speedRow.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        speedRow.setVisibility(View.GONE);
+        bottom.addView(speedRow);
+
+        final FrameLayout.LayoutParams between = new FrameLayout.LayoutParams(-1, -1);
         LinearLayout line = new LinearLayout(this);
         line.setPadding(0, px(6), 0, 0);
         final TextView[] play = {null};
         play[0] = button("▶ Orbits", false, new Runnable() {
-            public void run() { play[0].setText(sv.togglePlay() ? "❚❚ Pause" : "▶ Orbits"); }
+            public void run() {
+                boolean on = sv.togglePlay();
+                play[0].setText(on ? "❚❚ Pause" : "▶ Orbits");
+                speedRow.setVisibility(on ? View.VISIBLE : View.GONE);
+                between.bottomMargin = px(on ? 240 : 178);
+                sv.setLayoutParams(between);
+            }
         });
         line.addView(play[0], weighted(px(3)));
         line.addView(button("✕ Back to my sky", true, new Runnable() {
@@ -763,7 +808,6 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         f.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         // keep the picture clear of the buttons so the scale line can be read
-        FrameLayout.LayoutParams between = new FrameLayout.LayoutParams(-1, -1);
         between.bottomMargin = px(178);
         sv.setLayoutParams(between);
         Sheet.redden(f, theme);
@@ -814,7 +858,6 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         String n = String.format(Locale.US, "%s %.0f°", Astro.compass(view.viewAz()), view.viewAz());
         if (view.timeOffset != 0) n += " · " + format("MMM d", view.now());
         if (eventSoon) n += "  ✦";
-        if (update != null) n += "  ⬆";
         if (view.motion && compassWeak) n += "  ⚠";
         n += drop.getVisibility() == View.VISIBLE ? "  ▴" : "  ▾";
         if (!n.contentEquals(notch.getText())) notch.setText(n);
@@ -1118,13 +1161,6 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                 .section("Updates")
                 .row(R.drawable.i_update, "Check for updates", null, new Runnable() {
                     public void run() { checkForUpdate(true); }
-                })
-                .toggle(R.drawable.i_time, "Update automatically", "Installs while you're not using the app", store.on("autoUpdate"), new Sheet.Toggled() {
-                    public void set(boolean on) {
-                        store.set("autoUpdate", on);
-                        AutoUpdate.schedule(MainActivity.this);
-                        if (on && !getPackageManager().canRequestPackageInstalls()) allowInstalls();
-                    }
                 })
                 .row(R.drawable.i_key, "GitHub key", "For a private repository", new Runnable() {
                     public void run() { chooseToken(); }
