@@ -888,10 +888,56 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
         s.append(a >= 0 ? "\nUp now: " : "\nBelow the horizon: ").append(Astro.compass(z)).append(", ").append(Math.round(a)).append("° altitude");
         s.append(event(o, a >= 0));
         cardTitle.setText(o.name);
+        if (o.type == Sky.CONSTELLATION) s = constellation(o, a, z);
         cardText.setText(s);
         favButton.setText(store.isFavorite(o.key) ? "★ Favorited" : "☆ Favorite");
         moonButton.setVisibility(o.body == 1 ? View.VISIBLE : View.GONE);
         spaceButton.setVisibility(o.body >= 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private String storyKey, extraKey;
+    private String extra;
+    private long extraAt;
+
+    /** Where it is, how high it reaches, and its story. */
+    private StringBuilder constellation(Sky.Obj o, double alt, double az) {
+        String id = o.key.substring(2).replace("2", "");
+        StringBuilder s = new StringBuilder();
+        s.append("Altitude ").append(Math.round(alt)).append("° ").append(alt >= 0 ? "up" : "(below the horizon)").append("  •  ").append(Astro.compass(az));
+        long now = view.now();
+        if (!o.key.equals(extraKey) || Math.abs(now - extraAt) > 60000) {
+            double low = 90, high = -90;
+            double[][] to = {Astro.vec(0, 0)};
+            for (int i = 0; i < sky.lines.size(); i++) {
+                if (!id.equals(sky.lineCon.get(i))) continue;
+                for (double[] v : sky.lines.get(i)) {
+                    double h = Astro.altitude(Astro.mul(Astro.j2000ToHorizon(now, store.lat(), store.lon()), v));
+                    low = Math.min(low, h);
+                    high = Math.max(high, h);
+                }
+            }
+            long best = now;
+            double top = -90;
+            for (long t = now; t <= now + 86400000L; t += 600000) {
+                double h = Astro.altitude(o.enu(t, store.lat(), store.lon()));
+                if (h > top) {
+                    top = h;
+                    best = t;
+                }
+            }
+            extra = (high >= low ? "\nIts stars: " + Math.round(low) + "° to " + Math.round(high) + "°" : "")
+                    + "\nHighest " + clock(best) + " at " + Math.round(top) + "°";
+            extraKey = o.key;
+            extraAt = now;
+        }
+        s.append(extra);
+        Sky.Obj brightest = null;
+        for (Sky.Obj star : sky.stars)
+            if (id.equals(star.con) && (brightest == null || star.mag < brightest.mag)) brightest = star;
+        if (brightest != null) s.append("\nBrightest star: ").append(brightest.name);
+        String story = view.art().story(id);
+        if (story != null) s.append("\n\n").append(story);
+        return s;
     }
 
     private static String phase(long ms) {
@@ -1292,7 +1338,8 @@ public class MainActivity extends Activity implements SensorEventListener, Locat
                 .message("Point your phone at the sky.\nDrag to look around, pinch to zoom, tap anything for details.\n\n"
                         + "Star, constellation and Messier data from d3-celestial, © 2015 Olaf Frohn, BSD license.\n\n"
                         + "Planet maps: NASA, JPL, USGS and Space Science Institute (public domain). Sun, Mercury, Saturn and Neptune maps by "
-                        + "Solar System Scope (with Shady Tex and NestaEric) and Uranus by NestaEric, CC BY 4.0, resized.")
+                        + "Solar System Scope (with Shady Tex and NestaEric) and Uranus by NestaEric, CC BY 4.0, resized.\n\n"
+                        + "Constellation paintings by Johan Meuris, from Stellarium, Free Art License.")
                 .button("Close", true, null).show();
     }
 

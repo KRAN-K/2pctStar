@@ -1,5 +1,11 @@
 # Picture credits
 
+## Constellation art
+
+The figures in `assets/art` are by Johan Meuris (http://www.johanmeuris.eu/), from [Stellarium](https://github.com/Stellarium/stellarium), released under the Free Art License (https://artlibre.org/licence/lal/en/). Converted to WebP; their placement on the stars also comes from Stellarium.
+
+## Planets
+
 The planet maps in `assets/planets` were resized to 1024 pixels wide.
 
 | Map | Source | License |

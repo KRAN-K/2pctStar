@@ -15,6 +15,7 @@ public final class Sky {
 
     public static final class Obj {
         public String key, name, label, sub = "";
+        public String con = ""; // for stars, the constellation's short name
         public int type, body = -1;
         public double mag, bv;
         public double[] eq; // J2000 unit vector, null for solar system bodies
@@ -92,6 +93,7 @@ public final class Sky {
             o.eq = Astro.vec(Double.parseDouble(f[1]), Double.parseDouble(f[2]));
             o.bv = Double.parseDouble(f[4]);
             String[] d = f[6].split(" ");
+            o.con = d[d.length - 1];
             String con = conNames.get(d[d.length - 1]);
             o.sub = "Star" + (con == null ? "" : " in " + con) + (proper.isEmpty() ? "" : " (" + f[6] + ")");
         }

@@ -189,9 +189,12 @@ public class SkyView extends View {
         if (store.on("milky") && maxMag > 4) drawMilkyWay(canvas);
         if (store.on("ground")) drawGround(canvas);
         drawHorizon(canvas);
-        if (store.on("lines")) drawLines(canvas);
+        String con = chosen();
+        if (con != null) drawFigure(canvas, con);
+        if (store.on("lines") || con != null) drawLines(canvas);
         drawBodies(canvas);
         drawStars(canvas);
+        if (con != null) drawShine(canvas, con);
         if (store.on("deep")) drawDeep(canvas);
         if (store.on("names")) drawConNames(canvas);
         drawShowers(canvas);
@@ -257,6 +260,72 @@ public class SkyView extends View {
             }
     }
 
+    /** Short name of the selected constellation, or null. */
+    private String chosen() {
+        if (selected == null || selected.type != Sky.CONSTELLATION) return null;
+        return selected.key.substring(2).replace("2", "");
+    }
+
+    private ConArt art;
+    private final Paint paintArt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final float[] mesh = new float[(ConArt.N + 1) * (ConArt.N + 1) * 2];
+    private String fading;
+    private long fadeFrom;
+
+    ConArt art() {
+        if (art == null) art = new ConArt(getContext());
+        return art;
+    }
+
+    /** The painted figure, laid on the sky so its stars fall where the real ones are. */
+    private void drawFigure(Canvas c, String id) {
+        ConArt.Figure figure = art().figure(id);
+        if (figure == null) return;
+        if (!id.equals(fading)) {
+            fading = id;
+            fadeFrom = android.os.SystemClock.uptimeMillis();
+        }
+        paintArt.setAlpha((int) (170 * Math.min(1, (android.os.SystemClock.uptimeMillis() - fadeFrom) / 700.0)));
+        int side = ConArt.N + 1;
+        boolean[] ok = new boolean[side * side];
+        float[] p = new float[2];
+        for (int i = 0; i < ok.length; i++) {
+            ok[i] = project(Astro.mul(m, figure.at[i]), p);
+            mesh[i * 2] = p[0];
+            mesh[i * 2 + 1] = p[1];
+        }
+        boolean whole = true;
+        for (boolean b : ok) whole &= b;
+        if (whole) c.drawBitmapMesh(figure.picture, ConArt.N, ConArt.N, mesh, 0, null, 0, paintArt);
+    }
+
+    /** Glow and rays on the chosen constellation's brighter stars, in their true colours. */
+    private void drawShine(Canvas c, String id) {
+        float[] p = new float[2];
+        RectF r = new RectF();
+        Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        for (Sky.Obj o : sky.stars) {
+            if (!id.equals(o.con) || o.mag > 4.6 || !project(Astro.mul(m, o.eq), p)) continue;
+            float size = (float) Math.max(5, 19 - o.mag * 3.2) * dp;
+            if (!onScreen(p, size * 2)) continue;
+            int color = starColor(o.bv);
+            halo.setShader(new android.graphics.RadialGradient(p[0], p[1], size,
+                    new int[]{0xf0ffffff, (color & 0x00ffffff) | 0x80000000, color & 0x00ffffff}, new float[]{0.08f, 0.3f, 1}, android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(p[0], p[1], size, halo);
+            halo.setShader(null);
+            if (o.mag > 3.2) continue;
+            float ray = size * 1.8f;
+            for (int i = 0; i < 2; i++) {
+                float x = i == 0 ? ray : 0, y = i == 0 ? 0 : ray;
+                halo.setShader(new android.graphics.LinearGradient(p[0] - x, p[1] - y, p[0] + x, p[1] + y,
+                        new int[]{color & 0x00ffffff, 0xddffffff, color & 0x00ffffff}, null, android.graphics.Shader.TileMode.CLAMP));
+                halo.setStrokeWidth(1.2f * dp);
+                c.drawLine(p[0] - x, p[1] - y, p[0] + x, p[1] + y, halo);
+                halo.setShader(null);
+            }
+        }
+    }
+
     private void drawLines(Canvas c) {
         paint.setStrokeWidth(1.1f * dp);
         float[] a = new float[2], b = new float[2];
@@ -264,6 +333,7 @@ public class SkyView extends View {
             String id = "c:" + sky.lineCon.get(i);
             boolean hot = (selected != null && selected.key.startsWith(id)) || favs.contains(id);
             paint.setColor(hot ? theme.accent : theme.line);
+            if (!hot && !store.on("lines")) continue;
             boolean prev = false;
             for (double[] v : sky.lines.get(i)) {
                 boolean ok = project(Astro.mul(m, v), b);
@@ -521,7 +591,8 @@ public class SkyView extends View {
     /** Points the view at an object (used when motion mode is off). */
     void lookAt(Sky.Obj o) {
         double[] e = o.enu(now(), store.lat(), store.lon());
-        setManual(Astro.azimuth(e), Astro.altitude(e));
+        // constellations are big: aim below them so they sit above the card
+        setManual(Astro.azimuth(e), Astro.altitude(e) - (o.type == Sky.CONSTELLATION ? fov * 0.2 : 0));
     }
 
     @Override
@@ -574,6 +645,33 @@ public class SkyView extends View {
         return true;
     }
 
+    /** The constellation whose stick figure passes under the finger. */
+    private Sky.Obj onLine(float x, float y) {
+        if (m == null || !store.on("lines")) return null;
+        float[] a = new float[2], b = new float[2];
+        double near = 22 * dp;
+        String found = null;
+        for (int i = 0; i < sky.lines.size(); i++) {
+            boolean prev = false;
+            for (double[] v : sky.lines.get(i)) {
+                boolean ok = project(Astro.mul(m, v), b);
+                if (ok && prev) {
+                    double dx = b[0] - a[0], dy = b[1] - a[1];
+                    double t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1, dx * dx + dy * dy)));
+                    double d = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
+                    if (d < near) {
+                        near = d;
+                        found = sky.lineCon.get(i);
+                    }
+                }
+                a[0] = b[0];
+                a[1] = b[1];
+                prev = ok;
+            }
+        }
+        return found == null ? null : sky.byKey.get("c:" + found);
+    }
+
     private Sky.Obj pick(float x, float y) {
         Sky.Obj best = null;
         double bestScore = 1e9;
@@ -587,6 +685,6 @@ public class SkyView extends View {
                 best = o;
             }
         }
-        return best;
+        return best != null ? best : onLine(x, y);
     }
 }

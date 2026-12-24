@@ -11,6 +11,7 @@ A live star and constellation map for Android 8 and newer. Turn the phone and th
 - Tonight list, rise and set times, meteor showers
 - Six themes, including red night vision
 - Sky events worked out on the phone: meteor showers, eclipses, supermoons, planet meetings and parades, with notifications
+- Tap a constellation for its painted figure, altitude and story
 - A Moon map with seas, craters, mountains and Apollo landing sites
 - Fly through space: planet close-ups from real spacecraft maps, the solar system, nearby stars, the Milky Way and other galaxies ([picture credits](CREDITS.md))
 
